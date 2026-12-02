@@ -70,6 +70,12 @@ export function dayKeyOf(year, month, day) {
  * covers. The share is the amount divided by the days it covers, with the
  * leftover cents given to the first days, so the shares always add up to the
  * amount exactly.
+ *
+ * The days it covers run forward from the day the money arrives, so the days
+ * ahead carry the rate. What that costs: a cheque that is late leaves the days
+ * between the two uncovered, and they read as a day that is only spending.
+ * Backward spreading was weighed and passed over, because it would credit
+ * nothing until the next cheque lands and would rewrite those days when it did.
  */
 export function incomeShare(income, key) {
   const amount = Math.round(income.amountCents);

@@ -1128,6 +1128,16 @@ function timeAgo(iso) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * Offline
+ * ---------------------------------------------------------------------- */
+
+// The worker is what lets the app open with no signal, on the copy it last saw
+// online. A browser without one still runs the page, only not offline.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+/* ---------------------------------------------------------------------- *
  * Start
  * ---------------------------------------------------------------------- */
 
