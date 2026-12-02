@@ -1,0 +1,484 @@
+:root {
+  --paper: #F7F4ED;
+  --card: #FFFDF9;
+  --border: #E7E1D4;
+  --ink: #15201C;
+  --ink-2: #6C7973;
+  --out: #B4482F;
+  --in: #1F7A4D;
+  --amber: #D98E1F;
+  --amber-soft: #FBEED6;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { background: var(--paper); }
+
+body {
+  margin: 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 22px) 16px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+.sheet { max-width: 520px; margin: 0 auto; position: relative; }
+
+.head { padding: 0 6px 18px; }
+.head h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.024em;
+}
+.tagline { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  padding: 20px 18px;
+  margin-bottom: 14px;
+}
+
+.label {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.label-row .label { margin-bottom: 10px; }
+
+.hint { margin: 0 0 14px; color: var(--ink-2); font-size: 14.5px; }
+
+.link-button {
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.link-button:active { color: var(--ink); }
+
+/* The picker is a <label for="file">, so iOS opens the photo picker natively. */
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--ink);
+  color: #FFFDF9;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.primary:active { background: #0C1310; }
+.primary.is-busy { opacity: 0.5; pointer-events: none; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.progress {
+  margin-top: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: #EFEADF;
+  overflow: hidden;
+}
+.bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--amber);
+  transition: width 200ms ease;
+}
+
+.status { margin: 12px 0 0; font-size: 14px; color: var(--ink-2); min-height: 21px; }
+.status[data-tone="error"] { color: var(--out); }
+.status[data-tone="done"] { color: var(--ink); }
+
+.footnote { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: #8A958F; }
+
+/* ---- the day ---- */
+
+.day-net {
+  margin: 0;
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 42px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.day-net.up { color: var(--in); }
+.day-net.down { color: var(--out); }
+
+.day-breakdown { display: flex; gap: 26px; margin: 14px 0 0; }
+.day-breakdown div { display: flex; flex-direction: column; gap: 2px; }
+.day-breakdown dt {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.day-breakdown dd {
+  margin: 0;
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.day-breakdown .in dd { color: var(--in); }
+.day-breakdown .out dd { color: var(--out); }
+
+.day-note { margin: 12px 0 0; font-size: 12.5px; color: #8A958F; }
+
+/* ---- the month ---- */
+
+.month-nav { display: flex; gap: 6px; }
+.nav {
+  width: 36px;
+  height: 30px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nav:active { background: var(--amber-soft); }
+
+.weekdays, .calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.weekdays { margin-bottom: 2px; }
+.weekdays span {
+  text-align: center;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #A8B1AC;
+}
+
+.cal-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 44px;
+  padding: 3px 0;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cal-cell.blank { cursor: default; }
+.cal-cell .num { font-size: 13px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cal-cell .net {
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.cal-cell.up .net { color: var(--in); }
+.cal-cell.down .net { color: var(--out); }
+.cal-cell.today { border-color: var(--border); }
+.cal-cell.today .num { color: var(--ink); }
+.cal-cell.selected { background: var(--amber-soft); border-color: #F1DDB6; }
+
+/* ---- rows on the day ---- */
+
+.txn {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.txn:first-child { border-top: 0; padding-top: 2px; }
+.txn-main { flex: 1 1 auto; min-width: 0; }
+.txn-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.txn-meta { margin-top: 3px; font-size: 13px; color: var(--ink-2); }
+.txn-source { white-space: nowrap; }
+.txn-amount {
+  margin-left: auto;
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--out);
+  white-space: nowrap;
+}
+.remove {
+  flex: none;
+  margin-left: 4px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: #B9C0BC;
+  font-family: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.remove:active { color: var(--out); }
+
+.part-button { margin: 0 0 0 2px; font-size: 12.5px; white-space: nowrap; }
+
+.share-editor {
+  margin: 0 0 12px;
+  padding: 12px 14px 14px;
+  border-radius: 16px;
+  background: var(--amber-soft);
+}
+.share-summary { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
+.field-caption {
+  flex: none;
+  min-width: 62px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.share-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.share-row:first-of-type { margin-top: 0; }
+.share-row .link-button { margin: 0; }
+.share-input {
+  width: 112px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #F1DDB6;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.share-input:focus { outline: none; border-color: var(--amber); }
+.share-chip {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #F1DDB6;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.save-share {
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #FFFDF9;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.share-others { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); min-height: 18px; }
+.share-note { margin: 8px 0 0; font-size: 13px; color: var(--out); }
+.share-note:empty { display: none; }
+
+.calm { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-2); }
+
+#expense-status:empty { display: none; }
+
+/* ---- income ---- */
+
+.income-form, .expense-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #FFFDF9;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+}
+.field input:focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+
+/* iOS draws a date input at the native control's own width and centres what
+   it shows, so without this it grows out of its column and sits over the
+   field beside it. */
+.field input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+
+.field.wide { grid-column: span 2; }
+.secondary {
+  grid-column: span 2;
+  min-height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--amber-soft);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.secondary:active { background: #F6E3C2; }
+
+.income-list { list-style: none; margin: 14px 0 0; padding: 0; }
+.income-list li { display: flex; align-items: baseline; gap: 10px; padding: 11px 0; border-top: 1px solid #F1ECE1; }
+.income-main { flex: 1 1 auto; min-width: 0; }
+.income-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.income-meta { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
+.income-share {
+  margin-left: auto;
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--in);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- backup ---- */
+
+.backup-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; }
+
+.chip {
+  min-height: 44px;
+  padding: 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.chip:active { background: var(--amber-soft); }
+.chip:disabled { opacity: 0.5; }
+
+.block-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--amber-soft);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.block-button:active { background: #F6E3C2; }
+
+/* ---- vault ---- */
+
+#vault-form { display: grid; gap: 10px; margin: 0; }
+#vault-connected .vault-links { display: flex; gap: 16px; margin: 6px 0 0; }
+#vault-connected .vault-links .link-button { margin: 0; }
+#vault-status:empty { display: none; }
+
+/* ---- what was read ---- */
+
+.meta-line { margin: -2px 0 10px; font-size: 13px; color: var(--ink-2); }
+
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.lines li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid #F1ECE1;
+}
+.lines li:first-child { border-top: 0; }
+.lines .n {
+  flex: none;
+  width: 20px;
+  text-align: right;
+  color: #A8B1AC;
+  font-variant-numeric: tabular-nums;
+}
+.lines .t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.lines .tag {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #A8B1AC;
+}
+.lines li.dropped .t { color: #A8B1AC; }
+.lines li.amount .tag { color: var(--out); }
+.lines li.date .tag { color: var(--amber); }
+.lines li.date .t { background: var(--amber-soft); border-radius: 5px; }
+
+.foot { padding: 6px 8px 0; color: #8A958F; font-size: 12.5px; text-align: center; }
+.foot p { margin: 4px 0; }
+.foot a { color: var(--ink-2); }
