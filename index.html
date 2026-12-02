@@ -243,14 +243,15 @@
   .txn {
     display: flex;
     align-items: baseline;
-    gap: 14px;
+    gap: 10px;
     padding: 12px 0;
     border-top: 1px solid var(--border);
   }
   .txn:first-child { border-top: 0; padding-top: 2px; }
-  .txn-main { min-width: 0; }
+  .txn-main { flex: 1 1 auto; min-width: 0; }
   .txn-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
   .txn-meta { margin-top: 3px; font-size: 13px; color: var(--ink-2); }
+  .txn-source { white-space: nowrap; }
   .txn-amount {
     margin-left: auto;
     font-family: ui-rounded, -apple-system, system-ui, sans-serif;
@@ -276,12 +277,73 @@
   }
   .remove:active { color: var(--out); }
 
+  .part-button { margin: 0 0 0 2px; font-size: 12.5px; white-space: nowrap; }
+
+  .share-editor {
+    margin: 0 0 12px;
+    padding: 12px 14px 14px;
+    border-radius: 16px;
+    background: var(--amber-soft);
+  }
+  .share-summary { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
+  .field-caption {
+    flex: none;
+    min-width: 62px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+  }
+  .share-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .share-row:first-of-type { margin-top: 0; }
+  .share-row .link-button { margin: 0; }
+  .share-input {
+    width: 112px;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid #F1DDB6;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  .share-input:focus { outline: none; border-color: var(--amber); }
+  .share-chip {
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid #F1DDB6;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .save-share {
+    min-height: 40px;
+    padding: 8px 18px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--ink);
+    color: #FFFDF9;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .share-others { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); min-height: 18px; }
+  .share-note { margin: 8px 0 0; font-size: 13px; color: var(--out); }
+  .share-note:empty { display: none; }
+
   .calm { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-2); }
+
+  #expense-status:empty { display: none; }
 
   /* ---- income ---- */
 
-  .income-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
-  .field { display: flex; flex-direction: column; gap: 4px; }
+  .income-form, .expense-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .field label {
     font-size: 10.5px;
     font-weight: 600;
@@ -291,6 +353,7 @@
   }
   .field input {
     width: 100%;
+    min-width: 0;
     min-height: 42px;
     padding: 10px 12px;
     border: 1px solid var(--border);
@@ -301,6 +364,17 @@
     font-size: 16px;
   }
   .field input:focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+
+  /* iOS draws a date input at the native control's own width and centres what
+     it shows, so without this it grows out of its column and sits over the
+     field beside it. */
+  .field input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    text-align: left;
+  }
+
+  .field.wide { grid-column: span 2; }
   .secondary {
     grid-column: span 2;
     min-height: 44px;
@@ -318,7 +392,7 @@
 
   .income-list { list-style: none; margin: 14px 0 0; padding: 0; }
   .income-list li { display: flex; align-items: baseline; gap: 10px; padding: 11px 0; border-top: 1px solid #F1ECE1; }
-  .income-main { min-width: 0; }
+  .income-main { flex: 1 1 auto; min-width: 0; }
   .income-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .income-meta { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
   .income-share {
@@ -373,6 +447,13 @@
     -webkit-tap-highlight-color: transparent;
   }
   .block-button:active { background: #F6E3C2; }
+
+  /* ---- vault ---- */
+
+  #vault-form { display: grid; gap: 10px; margin: 0; }
+  #vault-connected .vault-links { display: flex; gap: 16px; margin: 6px 0 0; }
+  #vault-connected .vault-links .link-button { margin: 0; }
+  #vault-status:empty { display: none; }
 
   /* ---- what was read ---- */
 
@@ -454,7 +535,26 @@
   </section>
 
   <section class="card">
-    <h2 class="label">That day</h2>
+    <div class="label-row">
+      <h2 class="label">That day</h2>
+      <button type="button" class="link-button" id="add-expense-toggle">Add an expense</button>
+    </div>
+    <form class="expense-form" id="expense-form" hidden>
+      <div class="field">
+        <label for="expense-amount">Amount</label>
+        <input id="expense-amount" type="text" inputmode="decimal" placeholder="12.50" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="expense-day">Day</label>
+        <input id="expense-day" type="date" required>
+      </div>
+      <div class="field wide">
+        <label for="expense-name">What</label>
+        <input id="expense-name" type="text" placeholder="Coffee" autocomplete="off">
+      </div>
+      <button type="submit" class="secondary">Add expense</button>
+    </form>
+    <p class="status" id="expense-status" role="status" aria-live="polite"></p>
     <div id="day-rows"></div>
   </section>
 
@@ -503,7 +603,40 @@
     <label class="block-button" for="restore-file">Restore from a file</label>
     <input type="file" id="restore-file" accept="application/json,.json" class="sr-only">
     <p class="status" id="backup-status" role="status" aria-live="polite"></p>
-    <p class="footnote">The spreadsheet copy is tab-separated: paste it straight into a sheet. Expenses are negative, so an amount column sums to your net.</p>
+    <p class="footnote">The spreadsheet copy is tab-separated: paste it straight into a sheet. Amount is your part of each charge, Charged is the full card amount, and expenses are negative.</p>
+  </section>
+
+  <section class="card">
+    <h2 class="label">Vault</h2>
+    <p class="hint">An automatic copy of this ledger in a private GitHub repository you own. It saves a couple of seconds after anything changes.</p>
+
+    <button type="button" class="block-button" id="vault-setup">Set up the vault</button>
+
+    <form id="vault-form" hidden>
+      <div class="field">
+        <label for="vault-token">Token</label>
+        <input id="vault-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+      </div>
+      <div class="field">
+        <label for="vault-repository">Repository</label>
+        <input id="vault-repository" type="text" autocomplete="off" spellcheck="false" placeholder="your-name/sumday-data">
+      </div>
+      <button type="submit" class="block-button">Save the vault</button>
+    </form>
+
+    <div id="vault-connected" hidden>
+      <div class="backup-actions">
+        <button type="button" class="chip" id="vault-save-now">Save now</button>
+        <button type="button" class="chip" id="vault-restore">Restore</button>
+      </div>
+      <div class="vault-links">
+        <button type="button" class="link-button" id="vault-new-token">Use a new token</button>
+        <button type="button" class="link-button" id="vault-forget">Forget the vault</button>
+      </div>
+    </div>
+
+    <p class="status" id="vault-status" role="status" aria-live="polite"></p>
+    <p class="footnote">The token stays on this phone and never goes into a backup file. It needs Contents: read and write on that one repository.</p>
   </section>
 
   <section class="card" id="raw" hidden>
@@ -524,9 +657,10 @@
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script type="module">
   import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
-  import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, incomeShare } from './ledger.js';
-  import { loadLedger, saveLedger, addTransactions, addIncome, removeIncome, removeTransaction } from './storage.js';
+  import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, incomeShare, shareOf, MANUAL_DATE_SOURCE } from './ledger.js';
+  import { loadLedger, saveLedger, addTransactions, addIncome, removeIncome, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, forgetVault } from './storage.js';
   import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
+  import { vaultSettings, vaultRead, vaultWrite } from './vault.js';
 
   const els = {
     dayLabel: document.getElementById('day-label'),
@@ -540,6 +674,12 @@
     monthNext: document.getElementById('month-next'),
     calendar: document.getElementById('calendar'),
     dayRows: document.getElementById('day-rows'),
+    addExpenseToggle: document.getElementById('add-expense-toggle'),
+    expenseForm: document.getElementById('expense-form'),
+    expenseAmount: document.getElementById('expense-amount'),
+    expenseDay: document.getElementById('expense-day'),
+    expenseName: document.getElementById('expense-name'),
+    expenseStatus: document.getElementById('expense-status'),
     incomeForm: document.getElementById('income-form'),
     incomeAmount: document.getElementById('income-amount'),
     incomeStart: document.getElementById('income-start'),
@@ -561,6 +701,16 @@
     saveBackup: document.getElementById('save-backup'),
     restoreFile: document.getElementById('restore-file'),
     backupStatus: document.getElementById('backup-status'),
+    vaultSetup: document.getElementById('vault-setup'),
+    vaultForm: document.getElementById('vault-form'),
+    vaultToken: document.getElementById('vault-token'),
+    vaultRepository: document.getElementById('vault-repository'),
+    vaultConnected: document.getElementById('vault-connected'),
+    vaultSaveNow: document.getElementById('vault-save-now'),
+    vaultRestore: document.getElementById('vault-restore'),
+    vaultForget: document.getElementById('vault-forget'),
+    vaultNewToken: document.getElementById('vault-new-token'),
+    vaultStatus: document.getElementById('vault-status'),
   };
 
   // "$" means CAD on a Canadian phone, USD elsewhere.
@@ -584,6 +734,7 @@
   let selected = todayKey();
   let view = { year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) };
   let lastLines = [];
+  let editing = null; // fingerprint of the transaction whose amounts panel is open
 
   /** Today, read again on every render: the app can sit open across midnight. */
   function todayKey() {
@@ -653,6 +804,7 @@
       cell.setAttribute('aria-label', `${longDay(day.key)}, ${signedAmount(day.netCents)}`);
       cell.addEventListener('click', () => {
         selected = day.key;
+        els.expenseDay.value = day.key;
         renderDay();
         renderCalendar();
         renderDayRows();
@@ -667,6 +819,9 @@
   function renderDayRows() {
     const rows = ledger.transactions.filter((transaction) => transaction.date === selected);
 
+    // A panel stays open only on the day it was opened for.
+    if (editing && !rows.some((row) => row.fingerprint === editing)) editing = null;
+
     els.dayRows.textContent = '';
 
     if (rows.length === 0) {
@@ -679,41 +834,191 @@
 
     const list = document.createDocumentFragment();
     for (const row of rows) {
-      const el = document.createElement('div');
-      el.className = 'txn';
-
-      const main = document.createElement('div');
-      main.className = 'txn-main';
-
-      const name = document.createElement('div');
-      name.className = 'txn-name';
-      name.textContent = row.merchant || 'No merchant read';
-
-      const meta = document.createElement('div');
-      meta.className = 'txn-meta';
-      meta.textContent = row.dateSource ? `read “${row.dateSource}”` : 'no date read';
-
-      main.append(name, meta);
-
-      const amount = document.createElement('div');
-      amount.className = 'txn-amount';
-      amount.textContent = formatAmount(row.amountCents, row.currencyCode);
-
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'remove';
-      remove.textContent = '×';
-      remove.setAttribute('aria-label', `Remove ${row.merchant}`);
-      remove.addEventListener('click', () => {
-        ledger = removeTransaction(ledger, row.fingerprint);
-        persist('Removed.');
-        renderAll();
-      });
-
-      el.append(main, amount, remove);
-      list.append(el);
+      list.append(transactionElement(row));
+      if (editing === row.fingerprint) list.append(amountsEditor(row));
     }
     els.dayRows.append(list);
+  }
+
+  /** One transaction: your part, the full charge when it was shared, and its actions. */
+  function transactionElement(row) {
+    const charged = Math.round(row.amountCents);
+    const mine = shareOf(row);
+    const read = row.dateSource === MANUAL_DATE_SOURCE ? 'added by hand'
+      : row.dateSource ? `read “${row.dateSource}”` : 'no date read';
+
+    const el = document.createElement('div');
+    el.className = 'txn';
+
+    const main = document.createElement('div');
+    main.className = 'txn-main';
+
+    const name = document.createElement('div');
+    name.className = 'txn-name';
+    name.textContent = row.merchant || 'No merchant read';
+
+    const meta = document.createElement('div');
+    meta.className = 'txn-meta';
+    if (mine !== charged) meta.append(`of ${formatAmount(charged, row.currencyCode)} charged · `);
+
+    // Where the date came from is one phrase, so it never breaks across lines.
+    const source = document.createElement('span');
+    source.className = 'txn-source';
+    source.textContent = read;
+    meta.append(source);
+
+    main.append(name, meta);
+
+    const amount = document.createElement('div');
+    amount.className = 'txn-amount';
+    amount.textContent = formatAmount(mine, row.currencyCode);
+
+    const part = document.createElement('button');
+    part.type = 'button';
+    part.className = 'link-button part-button';
+    part.textContent = 'Edit';
+    part.setAttribute('aria-expanded', String(editing === row.fingerprint));
+    part.setAttribute('aria-label', `Edit what was charged and your part of it, ${row.merchant || 'this transaction'}`);
+    part.addEventListener('click', () => {
+      editing = editing === row.fingerprint ? null : row.fingerprint;
+      renderDayRows();
+    });
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Remove ${row.merchant}`);
+    remove.addEventListener('click', () => {
+      ledger = removeTransaction(ledger, row.fingerprint);
+      persist('Removed.');
+      renderAll();
+    });
+
+    el.append(main, amount, part, remove);
+    return el;
+  }
+
+  /** The panel under a transaction: what was charged, and your part of it. */
+  function amountsEditor(row) {
+    const currency = row.currencyCode;
+
+    const panel = document.createElement('div');
+    panel.className = 'share-editor';
+
+    const summary = document.createElement('p');
+    summary.className = 'share-summary';
+    summary.textContent = 'Change what was charged, or your part of it. A part of 0 means you paid for someone else entirely.';
+
+    const amountInput = document.createElement('input');
+    amountInput.type = 'text';
+    amountInput.inputMode = 'decimal';
+    amountInput.autocomplete = 'off';
+    amountInput.className = 'share-input';
+    amountInput.value = textFromCents(row.amountCents);
+    amountInput.setAttribute('aria-label', 'What was charged');
+
+    const partInput = document.createElement('input');
+    partInput.type = 'text';
+    partInput.inputMode = 'decimal';
+    partInput.autocomplete = 'off';
+    partInput.className = 'share-input';
+    partInput.value = textFromCents(shareOf(row));
+    partInput.setAttribute('aria-label', 'Your part');
+
+    const others = document.createElement('p');
+    others.className = 'share-others';
+
+    const update = () => {
+      const total = centsFromText(amountInput.value);
+      const mine = centsFromText(partInput.value);
+      others.textContent = isShare(mine, total)
+        ? `Someone else's part: ${formatAmount(total - mine, currency)}`
+        : '';
+    };
+    amountInput.addEventListener('input', update);
+    partInput.addEventListener('input', update);
+
+    const half = document.createElement('button');
+    half.type = 'button';
+    half.className = 'share-chip';
+    half.textContent = 'Half';
+    half.addEventListener('click', () => {
+      const total = centsFromText(amountInput.value);
+      if (!Number.isInteger(total) || total <= 0) return;
+      partInput.value = textFromCents(total / 2);
+      update();
+    });
+
+    const whole = document.createElement('button');
+    whole.type = 'button';
+    whole.className = 'share-chip';
+    whole.textContent = 'Whole';
+    whole.addEventListener('click', () => {
+      const total = centsFromText(amountInput.value);
+      if (!Number.isInteger(total) || total <= 0) return;
+      partInput.value = textFromCents(total);
+      update();
+    });
+
+    const chargeRow = document.createElement('div');
+    chargeRow.className = 'share-row';
+    const chargeCaption = document.createElement('span');
+    chargeCaption.className = 'field-caption';
+    chargeCaption.textContent = 'Charged';
+    chargeRow.append(chargeCaption, amountInput);
+
+    const partRow = document.createElement('div');
+    partRow.className = 'share-row';
+    const partCaption = document.createElement('span');
+    partCaption.className = 'field-caption';
+    partCaption.textContent = 'Your part';
+    partRow.append(partCaption, partInput, half, whole);
+
+    const note = document.createElement('p');
+    note.className = 'share-note';
+
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'save-share';
+    save.textContent = 'Save';
+    save.addEventListener('click', () => {
+      const total = centsFromText(amountInput.value);
+      const mine = centsFromText(partInput.value);
+
+      if (!Number.isInteger(total) || total <= 0) {
+        note.textContent = 'Enter what was charged, with at most two decimals.';
+        return;
+      }
+      if (!isShare(mine, total)) {
+        note.textContent = `Enter your part from 0 to ${formatAmount(total, currency)}, with at most two decimals.`;
+        return;
+      }
+
+      ledger = setAmounts(ledger, row.fingerprint, total, mine);
+      editing = null;
+      if (!commit()) {
+        setStatus('This browser would not save the amounts. Nothing is being kept on this device.', 'error');
+      }
+      renderAll();
+    });
+
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'link-button';
+    cancel.textContent = 'Cancel';
+    cancel.addEventListener('click', () => {
+      editing = null;
+      renderDayRows();
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'share-row';
+    actions.append(save, cancel);
+
+    panel.append(summary, chargeRow, partRow, others, actions, note);
+    update();
+    return panel;
   }
 
   function renderIncomes() {
@@ -805,7 +1110,7 @@
       label: els.incomeName.value,
     });
     ledger = result.ledger;
-    const saved = saveLedger(ledger);
+    const saved = commit();
 
     selected = startsOn;
     view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
@@ -820,6 +1125,71 @@
       return;
     }
     setStatus(`${formatAmount(amountCents, currency())} over ${result.income.coversDays} days.`, 'done');
+  });
+
+  /* ---------------------------------------------------------------------- *
+   * An expense typed in by hand
+   * ---------------------------------------------------------------------- */
+
+  els.expenseDay.value = todayKey();
+
+  function setExpenseStatus(text, tone) {
+    els.expenseStatus.textContent = text;
+    if (tone) els.expenseStatus.dataset.tone = tone;
+    else delete els.expenseStatus.dataset.tone;
+  }
+
+  els.addExpenseToggle.addEventListener('click', () => {
+    const opening = els.expenseForm.hidden;
+    els.expenseForm.hidden = !opening;
+    els.addExpenseToggle.textContent = opening ? 'Cancel' : 'Add an expense';
+    if (opening) {
+      els.expenseDay.value = selected;
+      els.expenseAmount.focus();
+    }
+  });
+
+  els.expenseForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+
+    const amountCents = centsFromText(els.expenseAmount.value);
+    const date = els.expenseDay.value;
+
+    if (!Number.isInteger(amountCents) || amountCents <= 0) {
+      setExpenseStatus('Enter an amount, for example 12.50.', 'error');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setExpenseStatus('Pick the day it happened.', 'error');
+      return;
+    }
+
+    const result = addManualTransaction(ledger, {
+      amountCents,
+      date,
+      merchant: els.expenseName.value,
+      currencyCode: 'CAD',
+    });
+    ledger = result.ledger;
+    const saved = commit();
+
+    selected = date;
+    view = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
+    renderAll();
+
+    els.expenseForm.reset();
+    els.expenseDay.value = date;
+    els.expenseForm.hidden = true;
+    els.addExpenseToggle.textContent = 'Add an expense';
+
+    if (!saved) {
+      setExpenseStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
+      return;
+    }
+    setExpenseStatus(
+      `${result.transaction.merchant} · ${formatAmount(amountCents, 'CAD')} on ${shortDay(date)}.`,
+      'done',
+    );
   });
 
   /* ---------------------------------------------------------------------- *
@@ -854,7 +1224,7 @@
 
       const result = addTransactions(ledger, rows);
       ledger = result.ledger;
-      const saved = saveLedger(ledger);
+      const saved = commit();
 
       if (result.added.length > 0) {
         const newest = result.added.map((row) => row.date).filter(Boolean).sort().pop();
@@ -907,7 +1277,7 @@
 
   /** Save, and say so on screen when the device refuses to keep it. */
   function persist(message) {
-    if (saveLedger(ledger)) {
+    if (commit()) {
       if (message) setStatus(message, 'done');
       return true;
     }
@@ -1119,7 +1489,7 @@
       const result = mergeBackup(ledger, incoming);
       ledger = result.ledger;
 
-      if (!saveLedger(ledger)) {
+      if (!commit()) {
         setBackupStatus('This browser would not save the restore. Nothing is being kept on this device.', 'error');
         return;
       }
@@ -1135,6 +1505,189 @@
     } catch (error) {
       setBackupStatus(error && error.message ? error.message : 'Could not read that file.', 'error');
     }
+  });
+
+  /* ---------------------------------------------------------------------- *
+   * Vault
+   * ---------------------------------------------------------------------- */
+
+  const VAULT_PUSH_DELAY = 2000;
+
+  let vault = loadVault();
+  let vaultFormOpen = false;
+  let vaultTimer = 0;
+  let vaultBusy = false;
+  let vaultAgain = false;
+
+  /**
+   * Write the ledger to this device, then queue a copy to the vault. Returns
+   * false when the browser refused to keep it, so the caller can say so.
+   */
+  function commit() {
+    const saved = saveLedger(ledger);
+    if (saved) scheduleVaultPush();
+    return saved;
+  }
+
+  function setVaultStatus(text, tone) {
+    els.vaultStatus.textContent = text;
+    if (tone) els.vaultStatus.dataset.tone = tone;
+    else delete els.vaultStatus.dataset.tone;
+  }
+
+  function renderVault() {
+    const connected = Boolean(vault);
+    els.vaultConnected.hidden = !connected || vaultFormOpen;
+    els.vaultSetup.hidden = connected && !vaultFormOpen;
+    els.vaultSetup.textContent = vaultFormOpen ? 'Cancel' : 'Set up the vault';
+    els.vaultForm.hidden = !vaultFormOpen;
+  }
+
+  /** Save a couple of seconds after the last change, so a burst is one write. */
+  function scheduleVaultPush() {
+    if (!vault) return;
+    window.clearTimeout(vaultTimer);
+    vaultTimer = window.setTimeout(() => { pushVault(); }, VAULT_PUSH_DELAY);
+  }
+
+  async function pushVault() {
+    window.clearTimeout(vaultTimer);
+    if (!vault) return;
+    if (vaultBusy) {
+      vaultAgain = true;
+      return;
+    }
+
+    // An empty phone must never overwrite a vault that holds a ledger.
+    if (isLedgerEmpty() && vault.lastSavedAt) {
+      setVaultStatus('This phone has no ledger, but the vault holds one. Tap Restore to bring it back.', 'error');
+      return;
+    }
+
+    vaultBusy = true;
+    setVaultStatus('Saving to the vault…', '');
+    try {
+      const backup = JSON.parse(backupToText(ledger, new Date()));
+      const result = await vaultWrite(vault, backup);
+      vault = { ...vault, lastSavedAt: result.savedAt };
+      saveVault(vault);
+      setVaultStatus(`Saved to the vault · ${timeAgo(result.savedAt)}`, 'done');
+    } catch (error) {
+      setVaultStatus(`${messageOf(error)} Your numbers are still on this phone.`, 'error');
+    } finally {
+      vaultBusy = false;
+      if (vaultAgain) {
+        vaultAgain = false;
+        scheduleVaultPush();
+      }
+    }
+  }
+
+  function isLedgerEmpty() {
+    return ledger.transactions.length === 0 && ledger.incomes.length === 0;
+  }
+
+  async function restoreFromVault() {
+    if (!vault) return;
+    setVaultStatus('Reading the vault…', '');
+    try {
+      const found = await vaultRead(vault);
+      if (!found.exists || !found.text.trim()) {
+        setVaultStatus('The vault has no ledger in it yet.', '');
+        return;
+      }
+
+      const result = mergeBackup(ledger, readBackup(found.text));
+      ledger = result.ledger;
+      if (!commit()) {
+        setVaultStatus('This browser would not save the restore. Nothing is being kept on this device.', 'error');
+        return;
+      }
+      renderAll();
+
+      const skipped = result.skippedTransactions + result.skippedIncomes;
+      setVaultStatus(
+        `Restored ${result.addedTransactions} transaction${result.addedTransactions === 1 ? '' : 's'} and `
+          + `${result.addedIncomes} income${result.addedIncomes === 1 ? '' : 's'}`
+          + `${skipped ? `, ${skipped} already here` : ''}.`,
+        'done',
+      );
+    } catch (error) {
+      setVaultStatus(messageOf(error), 'error');
+    }
+  }
+
+  els.vaultSetup.addEventListener('click', () => {
+    vaultFormOpen = !vaultFormOpen;
+    renderVault();
+    if (vaultFormOpen) {
+      if (vault) els.vaultRepository.value = `${vault.owner}/${vault.repo}`;
+      els.vaultToken.focus();
+    } else {
+      setVaultStatus('', '');
+    }
+  });
+
+  els.vaultNewToken.addEventListener('click', () => {
+    vaultFormOpen = true;
+    els.vaultRepository.value = vault ? `${vault.owner}/${vault.repo}` : '';
+    els.vaultToken.value = '';
+    renderVault();
+    els.vaultToken.focus();
+    setVaultStatus('Paste a new token. The copy in the repository is not touched.', '');
+  });
+
+  els.vaultForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+
+    let settings;
+    try {
+      settings = vaultSettings({ token: els.vaultToken.value, repository: els.vaultRepository.value });
+    } catch (error) {
+      setVaultStatus(messageOf(error), 'error');
+      return;
+    }
+
+    setVaultStatus('Checking the vault…', '');
+    try {
+      const found = await vaultRead(settings);
+      if (!saveVault(settings)) {
+        setVaultStatus('This browser would not keep the token. Nothing is being kept on this device.', 'error');
+        return;
+      }
+
+      // A new token for the same repository keeps what we know about the last
+      // save, so an empty phone still cannot overwrite a vault that holds one.
+      const samePlace = Boolean(vault) && vault.owner === settings.owner && vault.repo === settings.repo;
+      vault = { ...settings, lastSavedAt: samePlace ? vault.lastSavedAt : '' };
+      vaultFormOpen = false;
+      els.vaultToken.value = '';
+      renderVault();
+
+      if (found.exists) {
+        setVaultStatus(
+          'Vault connected. It already holds a ledger — tap Restore to bring it here; otherwise this phone’s ledger replaces it on the next change.',
+          'done',
+        );
+      } else {
+        setVaultStatus('Vault connected. Your ledger is saved a moment after every change.', 'done');
+      }
+      scheduleVaultPush();
+    } catch (error) {
+      setVaultStatus(messageOf(error), 'error');
+    }
+  });
+
+  els.vaultSaveNow.addEventListener('click', () => { pushVault(); });
+
+  els.vaultRestore.addEventListener('click', () => { restoreFromVault(); });
+
+  els.vaultForget.addEventListener('click', () => {
+    forgetVault();
+    vault = null;
+    vaultFormOpen = false;
+    renderVault();
+    setVaultStatus('Forgotten on this phone. The copy on GitHub is untouched.', '');
   });
 
   /* ---------------------------------------------------------------------- *
@@ -1185,10 +1738,45 @@
     return new Date(year, month - 1, day);
   }
 
+  /** Whole cents from a typed amount: "40", "40.5", "1,234.50". NaN when it is not money. */
+  function centsFromText(text) {
+    const cleaned = String(text || '').trim().replace(/,/g, '');
+    if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return NaN;
+    return Math.round(Number(cleaned) * 100);
+  }
+
+  /** "40.50" from cents, for putting back into a field. */
+  function textFromCents(cents) {
+    return (Math.round(cents) / 100).toFixed(2);
+  }
+
+  /** True when `cents` is a part of a charge of `chargedCents`: whole, from zero up to the whole charge. */
+  function isShare(cents, chargedCents) {
+    return Number.isInteger(cents) && cents >= 0 && cents <= chargedCents;
+  }
+
   function amountFromInput(text) {
     const cleaned = String(text || '').replace(/[^\d.]/g, '');
     const value = Number(cleaned);
     return Number.isFinite(value) ? Math.round(value * 100) : NaN;
+  }
+
+  function messageOf(error) {
+    return error && error.message ? error.message : String(error);
+  }
+
+  /** "just now", "12 minutes ago", "2 hours ago", or the day it happened. */
+  function timeAgo(iso) {
+    const then = new Date(iso);
+    if (Number.isNaN(then.getTime())) return 'a moment ago';
+
+    const seconds = Math.max(0, Math.round((Date.now() - then.getTime()) / 1000));
+    if (seconds < 60) return 'just now';
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+    const hours = Math.round(minutes / 60);
+    if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+    return shortDay(dayKey(then));
   }
 
   /* ---------------------------------------------------------------------- *
@@ -1196,6 +1784,14 @@
    * ---------------------------------------------------------------------- */
 
   renderAll();
+  renderVault();
+
+  if (vault) {
+    if (vault.lastSavedAt) setVaultStatus(`Last saved to the vault · ${timeAgo(vault.lastSavedAt)}`, '');
+    // Anything changed while offline still gets out; an empty phone says so
+    // instead of overwriting the vault.
+    scheduleVaultPush();
+  }
 
   if (!saveLedger(ledger)) {
     els.storageNote.textContent = 'This browser will not keep data for this site, so nothing will be remembered. Try a normal (not private) window.';

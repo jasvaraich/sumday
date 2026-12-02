@@ -112,7 +112,9 @@
 
 <script type="module">
   import { parseTransactions, dollarCurrencyForLocale } from './parser.js';
-  import { dayTotals, incomeShare, mergeTransactions, addDays } from './ledger.js';
+  import { dayTotals, incomeShare, mergeTransactions, addDays, withShare, MANUAL_DATE_SOURCE } from './ledger.js';
+  import { addManualTransaction, setAmounts } from './storage.js';
+  import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
   import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
   import {
     REFERENCE_DATE,
@@ -242,9 +244,9 @@
   check('the spreadsheet copy has a header and one row per transaction', () => {
     const rows = parseTransactions(WALLET_LINES, REFERENCE_DATE, CANADA);
     const lines = transactionsToTsv(rows).split('\n');
-    if (lines[0] !== 'Date\tMerchant\tAmount\tCurrency\tRead from') return `header is "${lines[0]}"`;
+    if (lines[0] !== 'Date\tMerchant\tAmount\tCharged\tCurrency\tRead from') return `header is "${lines[0]}"`;
     if (lines.length !== rows.length + 1) return `${lines.length} lines for ${rows.length} rows`;
-    return lines.includes('2026-09-24\tHarbour Tickets\t-24.50\tCAD\t3 hours ago')
+    return lines.includes('2026-09-24\tHarbour Tickets\t-24.50\t-24.50\tCAD\t3 hours ago')
       ? true
       : `no matching row in ${lines.join(' | ')}`;
   });
@@ -271,6 +273,120 @@
       try { readBackup(text); } catch (error) { refused += 1; }
     }
     return refused === 2 ? true : `only ${refused} of the 2 were refused`;
+  });
+
+  check('a shared charge counts only your part, and the charge stays whole', () => {
+    const charge = { date: '2026-09-24', merchant: 'Dinner', amountCents: 12000, currencyCode: 'CAD' };
+    const mine = withShare(charge, 4000);
+    const totals = dayTotals('2026-09-24', { transactions: [mine] });
+    if (totals.expenseCents !== 4000) return `out is ${totals.expenseCents} cents, expected 4000`;
+    if (mine.amountCents !== 12000) return 'the charge was changed';
+    return withShare(mine, null).shareCents === undefined
+      ? true
+      : 'clearing the share did not restore the whole charge';
+  });
+
+  check('a hand-added expense lands on its day, in CAD, and says so', () => {
+    const { ledger, transaction } = addManualTransaction(
+      { version: 1, transactions: [], incomes: [] },
+      { date: '2026-09-22', merchant: 'Coffee', amountCents: 450 },
+    );
+    if (transaction.currencyCode !== 'CAD') return `currency is ${transaction.currencyCode}`;
+    if (transaction.dateSource !== MANUAL_DATE_SOURCE) return `dateSource is "${transaction.dateSource}"`;
+    const totals = dayTotals('2026-09-22', ledger);
+    return totals.expenseCents === 450 ? true : `the day shows ${totals.expenseCents} cents out`;
+  });
+
+  check('two identical hand-added expenses both stay', () => {
+    const empty = { version: 1, transactions: [], incomes: [] };
+    const first = addManualTransaction(empty, { date: '2026-09-24', merchant: 'Coffee', amountCents: 450 });
+    const second = addManualTransaction(first.ledger, { date: '2026-09-24', merchant: 'Coffee', amountCents: 450 });
+
+    if (second.ledger.transactions.length !== 2) return `the ledger holds ${second.ledger.transactions.length} rows`;
+    if (second.transaction.fingerprint === first.transaction.fingerprint) return 'the two rows share a fingerprint';
+    const totals = dayTotals('2026-09-24', second.ledger);
+    return totals.expenseCents === 900 ? true : `the day shows ${totals.expenseCents} cents out`;
+  });
+
+  check('an edited charge reaches the day and the sheet', () => {
+    const charges = mergeTransactions([], [
+      { date: '2026-09-24', merchant: 'Harbour Tickets', amountCents: 2000, currencyCode: 'CAD', dateSource: '3 hours ago' },
+    ]);
+    const edited = setAmounts(
+      { version: 1, transactions: charges.transactions, incomes: [] },
+      charges.transactions[0].fingerprint,
+      1800,
+      900,
+    );
+
+    const totals = dayTotals('2026-09-24', edited);
+    if (totals.expenseCents !== 900) return `the day shows ${totals.expenseCents} cents out, expected 900`;
+    const line = transactionsToTsv(edited.transactions).split('\n')[1];
+    return line === '2026-09-24\tHarbour Tickets\t-9.00\t-18.00\tCAD\t3 hours ago'
+      ? true
+      : `the sheet row is "${line}"`;
+  });
+
+  check('re-importing the screenshot after an edit adds nothing', () => {
+    const rows = parseTransactions(WALLET_LINES, REFERENCE_DATE, CANADA);
+    const first = mergeTransactions([], rows);
+    const target = first.transactions[0];
+    const edited = setAmounts(
+      { version: 1, transactions: first.transactions, incomes: [] },
+      target.fingerprint,
+      target.amountCents + 500,
+      null,
+    );
+
+    const again = mergeTransactions(edited.transactions, rows);
+    return again.added.length === 0 ? true : `the second import added ${again.added.length} rows`;
+  });
+
+  check('the vault takes a repository address as well as owner/repo', () => {
+    const token = 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz';
+    const cases = [
+      ['someone/sumday-data', 'someone', 'sumday-data'],
+      ['https://github.com/someone/sumday-data.git', 'someone', 'sumday-data'],
+    ];
+
+    const wrong = [];
+    for (const [repository, owner, repo] of cases) {
+      const settings = vaultSettings({ token, repository });
+      if (settings.owner !== owner || settings.repo !== repo) {
+        wrong.push(`${repository} → ${settings.owner}/${settings.repo}`);
+      }
+    }
+    return wrong.length === 0 ? true : wrong.join('\n');
+  });
+
+  check('the vault refuses a token or a repository that cannot work', () => {
+    const token = 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz';
+    const accepted = [];
+    for (const input of [
+      { token: '', repository: 'someone/sumday-data' },
+      { token: 'short', repository: 'someone/sumday-data' },
+      { token, repository: 'sumday-data' },
+    ]) {
+      try {
+        vaultSettings(input);
+        accepted.push(JSON.stringify(input));
+      } catch (error) {
+        // Refused, which is what should happen.
+      }
+    }
+    return accepted.length === 0 ? true : `accepted ${accepted.join(' | ')}`;
+  });
+
+  check('a ledger survives the vault encoding unchanged', () => {
+    const text = backupToText({
+      transactions: [{ date: '2026-09-24', merchant: 'Café Olé', amountCents: 2450 }],
+      incomes: [],
+    });
+    const round = decodeBase64(encodeBase64(text));
+    if (round !== text) return 'the text changed on the way through';
+    return JSON.parse(round).transactions[0].merchant === 'Café Olé'
+      ? true
+      : 'the merchant name came back wrong';
   });
 
   const list = document.getElementById('checks');

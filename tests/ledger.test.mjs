@@ -18,6 +18,10 @@ import {
   dayTotals,
   monthTotals,
   mergeTransactions,
+  shareOf,
+  withShare,
+  withAmounts,
+  fingerprintFor,
 } from '../ledger.js';
 
 const BIWEEKLY = { startsOn: '2026-09-18', amountCents: 140000, coversDays: 14, label: 'Pay' };
@@ -96,4 +100,66 @@ test('two identical purchases in one import stay two rows', () => {
   const result = mergeTransactions([], [row, { ...row }]);
   assert.equal(result.added.length, 2);
   assert.notEqual(result.added[0].fingerprint, result.added[1].fingerprint);
+});
+
+
+test('a share is the whole charge unless one is set, and never more than the charge', () => {
+  const charge = { date: '2026-09-24', merchant: 'Dinner', amountCents: 12000 };
+  assert.equal(shareOf(charge), 12000);
+  assert.equal(shareOf({ ...charge, shareCents: 4000 }), 4000);
+  assert.equal(shareOf({ ...charge, shareCents: 99999 }), 12000, 'a share cannot exceed the charge');
+});
+
+test('a share is whole cents from zero up to the charge', () => {
+  const charge = { date: '2026-09-24', merchant: 'Dinner', amountCents: 12000 };
+  assert.equal(withShare(charge, 0).shareCents, 0, 'paid for someone else entirely');
+  assert.throws(() => withShare(charge, 12001), TypeError);
+  assert.throws(() => withShare(charge, -1), TypeError);
+  assert.throws(() => withShare(charge, 40.5), TypeError);
+  assert.equal(withShare(charge, 12000).shareCents, undefined, 'the whole charge clears the share');
+});
+
+test('only your part of a shared charge counts towards the day', () => {
+  const charge = { date: '2026-09-24', merchant: 'Dinner', amountCents: 12000 };
+  const totals = dayTotals('2026-09-24', { transactions: [withShare(charge, 4000)] });
+  assert.equal(totals.expenseCents, 4000);
+  assert.equal(charge.amountCents, 12000, 'the charge itself is untouched');
+});
+
+
+test('an amount edit changes the charge and keeps your part inside it', () => {
+  const charge = { date: '2026-09-24', merchant: 'Dinner', amountCents: 12000 };
+  const edited = withAmounts(charge, 18000, 9000);
+  assert.equal(edited.amountCents, 18000);
+  assert.equal(shareOf(edited), 9000);
+  assert.equal(withAmounts(charge, 18000, 18000).shareCents, undefined, 'the whole charge clears the share');
+  assert.throws(() => withAmounts(charge, 18000, 18001), TypeError);
+  assert.throws(() => withAmounts(charge, 0, 0), TypeError);
+});
+
+test('editing the amount leaves the row fingerprint alone', () => {
+  const row = {
+    date: '2026-09-24',
+    merchant: 'Harbour Tickets',
+    amountCents: 2450,
+    fingerprint: '2026-09-24|Harbour Tickets|2450|0',
+  };
+  assert.equal(withAmounts(row, 1800, null).fingerprint, row.fingerprint);
+});
+
+test('a new row takes the next free repeat of its day, merchant and amount', () => {
+  const existing = [{
+    date: '2026-09-24',
+    merchant: 'Coffee',
+    amountCents: 450,
+    fingerprint: '2026-09-24|Coffee|450|0',
+  }];
+  assert.equal(
+    fingerprintFor(existing, { date: '2026-09-24', merchant: 'Coffee', amountCents: 450 }),
+    '2026-09-24|Coffee|450|1',
+  );
+  assert.equal(
+    fingerprintFor([], { date: '2026-09-24', merchant: 'Coffee', amountCents: 450 }),
+    '2026-09-24|Coffee|450|0',
+  );
 });

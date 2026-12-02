@@ -7,9 +7,10 @@
  * refused to keep the numbers.
  */
 
-import { mergeTransactions } from './ledger.js';
+import { MANUAL_DATE_SOURCE, fingerprintFor, mergeTransactions, withAmounts } from './ledger.js';
 
 const KEY = 'sumday.v1';
+const VAULT_KEY = 'sumday.vault.v1';
 const VERSION = 1;
 
 export function emptyLedger() {
@@ -80,4 +81,107 @@ export function removeTransaction(ledger, fingerprint) {
     ...ledger,
     transactions: ledger.transactions.filter((transaction) => transaction.fingerprint !== fingerprint),
   };
+}
+
+/**
+ * Set what a transaction was charged and what it cost you, found by its
+ * fingerprint. A part of null puts back the whole charge. The fingerprint is
+ * left alone: it is the row's identity, so a screenshot re-imported after an
+ * edit is still recognised.
+ */
+export function setAmounts(ledger, fingerprint, amountCents, shareCents) {
+  return {
+    ...ledger,
+    transactions: ledger.transactions.map((transaction) => (
+      transaction.fingerprint === fingerprint
+        ? withAmounts(transaction, amountCents, shareCents)
+        : transaction
+    )),
+  };
+}
+
+/**
+ * An expense typed in by hand: money out that never reached the card, so no
+ * reader saw it. It is kept in CAD, and says it was added by hand.
+ *
+ * @param {{date: string, merchant?: string, amountCents: number, currencyCode?: string}} input
+ */
+export function addManualTransaction(ledger, input) {
+  const amountCents = Math.round(input.amountCents);
+  if (!Number.isInteger(amountCents) || amountCents <= 0) {
+    throw new TypeError('addManualTransaction: an expense must be whole cents above zero');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input.date))) {
+    throw new TypeError('addManualTransaction: the day must be "YYYY-MM-DD"');
+  }
+
+  const row = {
+    date: String(input.date),
+    merchant: String(input.merchant || '').trim() || 'Expense',
+    amountCents,
+    currencyCode: input.currencyCode || 'CAD',
+    dateSource: MANUAL_DATE_SOURCE,
+  };
+  const transaction = { ...row, fingerprint: fingerprintFor(ledger.transactions, row) };
+
+  return {
+    transaction,
+    ledger: { ...ledger, transactions: ledger.transactions.concat(transaction) },
+  };
+}
+
+
+/* ------------------------------------------------------------------------- *
+ * The vault's settings, kept apart from the ledger
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The vault's settings live under their own key, never inside the ledger
+ * document, so the token cannot end up in a backup file or in a sheet.
+ *
+ * @returns {{owner: string, repo: string, token: string, lastSavedAt: string}|null}
+ */
+export function loadVault() {
+  try {
+    const raw = localStorage.getItem(VAULT_KEY);
+    if (!raw) return null;
+    const stored = JSON.parse(raw);
+    if (!stored || typeof stored !== 'object') return null;
+    const { owner, repo, token } = stored;
+    if (typeof owner !== 'string' || typeof repo !== 'string' || typeof token !== 'string') return null;
+    if (!owner || !repo || !token) return null;
+    return {
+      owner,
+      repo,
+      token,
+      lastSavedAt: typeof stored.lastSavedAt === 'string' ? stored.lastSavedAt : '',
+    };
+  } catch (error) {
+    return null;
+  }
+}
+
+/** @returns {boolean} true when the settings were written. */
+export function saveVault(settings) {
+  try {
+    localStorage.setItem(VAULT_KEY, JSON.stringify({
+      owner: settings.owner,
+      repo: settings.repo,
+      token: settings.token,
+      lastSavedAt: settings.lastSavedAt || '',
+    }));
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+/** Forget the vault on this device. The copy on GitHub is untouched. */
+export function forgetVault() {
+  try {
+    localStorage.removeItem(VAULT_KEY);
+    return true;
+  } catch (error) {
+    return false;
+  }
 }

@@ -7,7 +7,9 @@
  *
  * Two kinds of entry:
  *   transaction — money out on one day:
- *                 { date, merchant, amountCents, currencyCode, dateSource }
+ *                 { date, merchant, amountCents, currencyCode, dateSource, shareCents? }
+ *                 amountCents is the whole charge; shareCents, when present, is your part of it.
+ *                 A row typed in by hand carries MANUAL_DATE_SOURCE and no reader's words.
  *   income      — money in, spread across the days it covers:
  *                 { startsOn, amountCents, coversDays, label }
  *
@@ -15,6 +17,12 @@
  * those days, so a day answers "am I up or down today" instead of spiking on
  * payday and starving for the next thirteen days.
  */
+
+/**
+ * The dateSource of a row typed in by hand: no reader saw it, so there are no
+ * words a date was read from.
+ */
+export const MANUAL_DATE_SOURCE = 'added by hand';
 
 /* ------------------------------------------------------------------------- *
  * Calendar days
@@ -87,7 +95,7 @@ export function dayTotals(key, entries = {}) {
 
   let expenseCents = 0;
   for (const transaction of transactions) {
-    if (transaction.date === key) expenseCents += Math.round(transaction.amountCents);
+    if (transaction.date === key) expenseCents += shareOf(transaction);
   }
 
   let incomeCents = 0;
@@ -151,6 +159,49 @@ export function mergeTransactions(existing, rows) {
  * Small helpers
  * ------------------------------------------------------------------------- */
 
+/**
+ * What a transaction costs you: your part when it has one, otherwise the whole
+ * charge. A share never changes the charge itself, and never exceeds it.
+ */
+export function shareOf(transaction) {
+  const charged = Math.round(transaction.amountCents);
+  const share = transaction.shareCents;
+  if (!Number.isFinite(share)) return charged;
+  return Math.min(Math.max(Math.round(share), 0), charged);
+}
+
+/**
+ * The same transaction with your part set. `null` or `undefined` clears it, and
+ * so does a part equal to the whole charge, so a transaction only carries a
+ * share when it is actually shared. A part of zero is allowed: it means you
+ * paid for someone else entirely. Throws a TypeError unless the part is whole
+ * cents from zero up to the charge.
+ */
+export function withShare(transaction, shareCents) {
+  const charged = Math.round(transaction.amountCents);
+  const next = { ...transaction };
+  delete next.shareCents;
+  if (shareCents == null) return next;
+  if (!Number.isInteger(shareCents) || shareCents < 0 || shareCents > charged) {
+    throw new TypeError(`withShare: a share must be whole cents from 0 to ${charged}`);
+  }
+  if (shareCents !== charged) next.shareCents = shareCents;
+  return next;
+}
+
+/**
+ * The same transaction with a new charge, and your part of it. The part follows
+ * withShare: null or undefined means the whole charge, and a part equal to the
+ * charge is the same as none. Throws a TypeError unless the charge is whole
+ * cents above zero and the part fits inside it.
+ */
+export function withAmounts(transaction, amountCents, shareCents) {
+  if (!Number.isInteger(amountCents) || amountCents <= 0) {
+    throw new TypeError('withAmounts: a charge must be whole cents above zero');
+  }
+  return withShare({ ...transaction, amountCents }, shareCents == null ? null : shareCents);
+}
+
 /** The day, merchant and amount of a row, without the repeat count. */
 function rowKey(row) {
   return `${row.date}|${row.merchant}|${row.amountCents}`;
@@ -164,6 +215,20 @@ function rowKey(row) {
  */
 export function fingerprintOf(row, repeat = 0) {
   return `${rowKey(row)}|${repeat}`;
+}
+
+/**
+ * The fingerprint a row takes when it is added to a ledger: the next free
+ * repeat of its day, merchant and amount, so adding a second identical expense
+ * by hand keeps both. A row whose amounts were edited keeps its old
+ * fingerprint, which is therefore never handed out a second time.
+ */
+export function fingerprintFor(existing = [], row) {
+  const base = rowKey(row);
+  const taken = new Set(existing.map((transaction) => transaction.fingerprint));
+  let repeat = 0;
+  while (taken.has(`${base}|${repeat}`)) repeat += 1;
+  return `${base}|${repeat}`;
 }
 
 function partsOf(key) {

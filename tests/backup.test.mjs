@@ -34,9 +34,15 @@ const LEDGER = {
 
 test('the spreadsheet copy has a header and one row per transaction', () => {
   const lines = transactionsToTsv(LEDGER.transactions).split('\n');
-  assert.equal(lines[0], 'Date\tMerchant\tAmount\tCurrency\tRead from');
-  assert.equal(lines[1], '2026-09-24\tHarbour Tickets\t-24.50\tCAD\t3 hours ago');
+  assert.equal(lines[0], 'Date\tMerchant\tAmount\tCharged\tCurrency\tRead from');
+  assert.equal(lines[1], '2026-09-24\tHarbour Tickets\t-24.50\t-24.50\tCAD\t3 hours ago');
   assert.equal(lines.length, 2);
+});
+
+test('a shared row shows your part as Amount and the full charge beside it', () => {
+  const shared = { ...LEDGER.transactions[0], shareCents: 1000 };
+  const line = transactionsToTsv([shared]).split('\n')[1];
+  assert.equal(line, '2026-09-24\tHarbour Tickets\t-10.00\t-24.50\tCAD\t3 hours ago');
 });
 
 test('the daily totals run from the first day to the last, quiet days included', () => {
@@ -89,4 +95,21 @@ test('a transaction with no readable day is dropped rather than kept', () => {
   }));
   assert.equal(incoming.transactions.length, 1);
   assert.equal(incoming.transactions[0].merchant, 'Y');
+});
+
+
+test('a shared row keeps your part through a backup', () => {
+  const shared = { ...LEDGER.transactions[0], shareCents: 1000 };
+  const incoming = readBackup(backupToText({ transactions: [shared], incomes: [] }));
+  assert.equal(incoming.transactions[0].shareCents, 1000);
+  assert.equal(incoming.transactions[0].amountCents, 2450, 'the charge is untouched');
+});
+
+test('a share that does not fit its charge is dropped on restore', () => {
+  const incoming = readBackup(JSON.stringify({
+    app: 'sumday',
+    transactions: [{ date: '2026-09-24', merchant: 'X', amountCents: 500, shareCents: 900 }],
+    incomes: [],
+  }));
+  assert.equal(incoming.transactions[0].shareCents, undefined);
 });

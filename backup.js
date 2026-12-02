@@ -9,7 +9,7 @@
  * under Node and are simple to port.
  */
 
-import { addDays, dayDifference, dayTotals, fingerprintOf, mergeTransactions } from './ledger.js';
+import { addDays, dayDifference, dayTotals, fingerprintOf, mergeTransactions, shareOf } from './ledger.js';
 
 const APP = 'sumday';
 const VERSION = 1;
@@ -21,16 +21,19 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * One row per transaction, oldest first.
- * Money out is negative, so an amount column sums to the net of the period.
+ * Amount is your part of the charge and Charged is the whole card amount.
+ * Money out is negative, so an Amount column sums to the net of the period.
  */
 export function transactionsToTsv(transactions = []) {
-  const rows = [['Date', 'Merchant', 'Amount', 'Currency', 'Read from'].join('\t')];
+  const rows = [['Date', 'Merchant', 'Amount', 'Charged', 'Currency', 'Read from'].join('\t')];
 
   for (const transaction of sortedByDate(transactions)) {
+    const charged = Math.round(Number(transaction.amountCents) || 0);
     rows.push([
       clean(transaction.date),
       clean(transaction.merchant),
-      money(-Math.abs(Number(transaction.amountCents) || 0)),
+      money(-shareOf(transaction)),
+      money(-charged),
       clean(transaction.currencyCode || ''),
       clean(transaction.dateSource || ''),
     ].join('\t'));
@@ -186,7 +189,7 @@ function keepTransaction(entry) {
     ? entry.fingerprint
     : fingerprintOf({ date, merchant, amountCents: Math.round(amountCents) });
 
-  return {
+  const kept = {
     merchant,
     amountCents: Math.round(amountCents),
     currencyCode: typeof entry.currencyCode === 'string' ? entry.currencyCode : '',
@@ -194,6 +197,11 @@ function keepTransaction(entry) {
     dateSource: typeof entry.dateSource === 'string' ? entry.dateSource : '',
     fingerprint,
   };
+
+  // Keep a share only when it is a real part of the charge; a whole charge carries none.
+  const share = entry.shareCents;
+  if (Number.isInteger(share) && share >= 0 && share < kept.amountCents) kept.shareCents = share;
+  return kept;
 }
 
 function keepIncome(entry) {
