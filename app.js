@@ -23,7 +23,7 @@ const els = {
   calendar: document.getElementById('calendar'),
   dayRows: document.getElementById('day-rows'),
   addOpen: document.getElementById('add-open'),
-  spreadOpen: document.getElementById('spread-open'),
+  incomeOpen: document.getElementById('income-open'),
   addSheet: document.getElementById('add-sheet'),
   addClose: document.getElementById('add-close'),
   addSave: document.getElementById('add-save'),
@@ -36,7 +36,6 @@ const els = {
   monthOpen: document.getElementById('month-open'),
   monthSheet: document.getElementById('month-sheet'),
   monthClose: document.getElementById('month-close'),
-  importDetails: document.getElementById('import-details'),
   expenseForm: document.getElementById('expense-form'),
   expenseAmount: document.getElementById('expense-amount'),
   expenseDay: document.getElementById('expense-day'),
@@ -49,13 +48,12 @@ const els = {
   incomeDays: document.getElementById('income-days'),
   incomeName: document.getElementById('income-name'),
   incomeList: document.getElementById('income-list'),
-  spreadForm: document.getElementById('spread-form'),
-  spreadAmount: document.getElementById('spread-amount'),
   spreadStart: document.getElementById('spread-start'),
   spreadDays: document.getElementById('spread-days'),
-  spreadName: document.getElementById('spread-name'),
+  spreadToggle: document.getElementById('spread-toggle'),
+  expensePlain: document.getElementById('expense-plain'),
+  expenseSpread: document.getElementById('expense-spread'),
   spreadList: document.getElementById('spread-list'),
-  spreadStatus: document.getElementById('spread-status'),
   daySpreadNote: document.getElementById('day-spread-note'),
   puck: [...document.querySelectorAll('.puck-option')],
   pick: document.getElementById('pick'),
@@ -111,6 +109,12 @@ let selected = todayKey();
 let view = { year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) };
 let lastLines = [];
 let editing = null; // fingerprint of the transaction whose amounts panel is open
+
+// Which period the puck shows, and which half of the expense panel is open.
+// Declared here, before the renders that read them, so the App is usable from
+// the first paint rather than from wherever these happened to sit in the file.
+let spreadPeriod = '';
+let addSegment = 'expense';
 
 /** Today, read again on every render: the app can sit open across midnight. */
 function todayKey() {
@@ -548,7 +552,6 @@ els.monthClose.addEventListener('click', () => { els.monthSheet.close(); });
  * ---------------------------------------------------------------------- */
 
 const ADD_LABELS = { expense: 'Add expense', income: 'Add income', spread: 'Spread it' };
-let addSegment = 'expense';
 
 function renderAdd() {
   for (const button of els.addSegments) {
@@ -558,16 +561,39 @@ function renderAdd() {
   }
   for (const form of els.addForms) form.hidden = form.dataset.panel !== addSegment;
   els.addSave.setAttribute('form', `${addSegment}-form`);
-  els.addSave.textContent = ADD_LABELS[addSegment];
+  renderSpreadMode();
+}
+
+/**
+ * The switch inside the expense panel: one set of fields or the other, the
+ * hidden ones losing their requirement so they cannot block Save, and the
+ * label on the Save button.
+ */
+function renderSpreadMode() {
+  const spreading = els.spreadToggle.checked;
+
+  els.expensePlain.hidden = spreading;
+  els.expenseSpread.hidden = !spreading;
+  els.expenseDay.required = !spreading;
+  els.spreadDays.required = spreading;
+  els.spreadStart.required = spreading;
+  els.expenseName.placeholder = spreading ? 'Rent' : 'Coffee';
+
+  els.addSave.textContent = addSegment === 'expense'
+    ? (spreading ? ADD_LABELS.spread : ADD_LABELS.expense)
+    : ADD_LABELS[addSegment];
 }
 
 function openAdd(segment) {
   addSegment = segment;
+  els.spreadToggle.checked = false;
   renderAdd();
   setExpenseStatus('', '');
-  setIncomeStatus('', '');
-  setSpreadStatus('', '');
-  if (segment === 'expense') els.expenseDay.value = selected;
+  setIncomeStatus('');
+  if (segment === 'expense') {
+    els.expenseDay.value = selected;
+    els.spreadStart.value = selected;
+  }
   if (!els.addSheet.open) els.addSheet.showModal();
   focusSegment();
 }
@@ -578,9 +604,7 @@ function closeAdd() {
 
 /** The amount field of the open segment, so the keypad comes up at once. */
 function focusSegment() {
-  const field = addSegment === 'expense' ? els.expenseAmount
-    : addSegment === 'income' ? els.incomeAmount
-    : els.spreadAmount;
+  const field = addSegment === 'income' ? els.incomeAmount : els.expenseAmount;
   field.focus();
 }
 
@@ -589,7 +613,7 @@ for (const button of els.addSegments) {
 }
 
 els.addOpen.addEventListener('click', () => { openAdd('expense'); });
-els.spreadOpen.addEventListener('click', () => { openAdd('spread'); });
+els.incomeOpen.addEventListener('click', () => { openAdd('income'); });
 els.addClose.addEventListener('click', () => { closeAdd(); });
 
 els.monthPrev.addEventListener('click', () => {
@@ -659,11 +683,6 @@ els.incomeForm.addEventListener('submit', (event) => {
  * An expense spread over the days it covers
  * ---------------------------------------------------------------------- */
 
-els.spreadStart.value = todayKey();
-
-// The period chosen from the puck, kept only while the days still agree with it.
-let spreadPeriod = '';
-
 /** The days the chosen period covers from the day in the From field, or 0. */
 function daysForPeriod() {
   const startsOn = els.spreadStart.value;
@@ -700,57 +719,8 @@ els.spreadDays.addEventListener('input', () => {
   }
 });
 
-function setSpreadStatus(text, tone) {
-  els.spreadStatus.textContent = text;
-  if (tone) els.spreadStatus.dataset.tone = tone;
-  else delete els.spreadStatus.dataset.tone;
-}
-
-els.spreadForm.addEventListener('submit', (event) => {
-  event.preventDefault();
-
-  const amountCents = amountFromInput(els.spreadAmount.value);
-  const startsOn = els.spreadStart.value;
-  const coversDays = Number(els.spreadDays.value);
-
-  if (!Number.isFinite(amountCents) || amountCents <= 0) {
-    setSpreadStatus('Enter an amount, for example 1200.00.', 'error');
-    return;
-  }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) {
-    setSpreadStatus('Pick the first day it covers.', 'error');
-    return;
-  }
-
-  const result = addSpread(ledger, {
-    amountCents,
-    startsOn,
-    coversDays: Number.isFinite(coversDays) && coversDays > 0 ? coversDays : 1,
-    label: els.spreadName.value,
-  });
-  ledger = result.ledger;
-  const saved = commit();
-
-  selected = startsOn;
-  view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
-  renderAll();
-
-  els.spreadForm.reset();
-  els.spreadStart.value = todayKey();
-  els.spreadDays.value = '30';
-  spreadPeriod = '';
-  renderPuck();
-
-  if (!saved) {
-    setSpreadStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
-    return;
-  }
-  setSpreadStatus(`${formatAmount(amountCents, currency())} over ${result.spread.coversDays} days.`, 'done');
-  closeAdd();
-});
-
 /* ---------------------------------------------------------------------- *
- * An expense typed in by hand
+ * An expense typed in by hand, or spread over the days it covers
  * ---------------------------------------------------------------------- */
 
 els.expenseDay.value = todayKey();
@@ -761,16 +731,35 @@ function setExpenseStatus(text, tone) {
   else delete els.expenseStatus.dataset.tone;
 }
 
+/** The panel back to its plain self, on `day`, with the spread switch off. */
+function resetExpenseForm(day) {
+  els.expenseForm.reset();
+  els.expenseDay.value = day;
+  els.spreadStart.value = day;
+  els.spreadDays.value = '30';
+  spreadPeriod = '';
+  renderPuck();
+  els.spreadToggle.checked = false;
+  renderSpreadMode();
+}
+
+els.spreadToggle.addEventListener('change', renderSpreadMode);
+
 els.expenseForm.addEventListener('submit', (event) => {
   event.preventDefault();
 
   const amountCents = centsFromText(els.expenseAmount.value);
-  const date = els.expenseDay.value;
-
   if (!Number.isInteger(amountCents) || amountCents <= 0) {
     setExpenseStatus('Enter an amount, for example 12.50.', 'error');
     return;
   }
+
+  if (els.spreadToggle.checked) {
+    saveSpreadExpense(amountCents);
+    return;
+  }
+
+  const date = els.expenseDay.value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     setExpenseStatus('Pick the day it happened.', 'error');
     return;
@@ -788,9 +777,7 @@ els.expenseForm.addEventListener('submit', (event) => {
   selected = date;
   view = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
   renderAll();
-
-  els.expenseForm.reset();
-  els.expenseDay.value = date;
+  resetExpenseForm(date);
 
   if (!saved) {
     setExpenseStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
@@ -802,6 +789,38 @@ els.expenseForm.addEventListener('submit', (event) => {
   );
   closeAdd();
 });
+
+/** The same panel, saved as an expense that covers a span of days. */
+function saveSpreadExpense(amountCents) {
+  const startsOn = els.spreadStart.value;
+  const coversDays = Number(els.spreadDays.value);
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) {
+    setExpenseStatus('Pick the first day it covers.', 'error');
+    return;
+  }
+
+  const result = addSpread(ledger, {
+    amountCents,
+    startsOn,
+    coversDays: Number.isFinite(coversDays) && coversDays > 0 ? coversDays : 1,
+    label: els.expenseName.value,
+  });
+  ledger = result.ledger;
+  const saved = commit();
+
+  selected = startsOn;
+  view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
+  renderAll();
+  resetExpenseForm(startsOn);
+
+  if (!saved) {
+    setExpenseStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
+    return;
+  }
+  setExpenseStatus(`${formatAmount(amountCents, currency())} over ${result.spread.coversDays} days.`, 'done');
+  closeAdd();
+}
 
 /* ---------------------------------------------------------------------- *
  * Import
@@ -820,7 +839,6 @@ async function readScreenshot(file) {
   }
 
   els.pick.classList.add('is-busy');
-  els.importDetails.open = true;
   els.raw.hidden = true;
   setStatus('Reading the screenshot on this device…', '');
   setProgress(0);
@@ -1449,7 +1467,17 @@ function timeAgo(iso) {
 // The worker is what lets the app open with no signal, on the copy it last saw
 // online. A browser without one still runs the page, only not offline.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const hadController = Boolean(navigator.serviceWorker.controller);
+
+  // A new snapshot means this page is the old build: reload once into the new
+  // one, so markup and script never come from two deploys.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) window.location.reload();
+  });
+
+  // updateViaCache 'none' asks for the worker script itself fresh, rather than
+  // from the browser's own copy of it, so a deploy is noticed on the next launch.
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 
 /* ---------------------------------------------------------------------- *

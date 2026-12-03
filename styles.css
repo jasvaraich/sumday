@@ -369,11 +369,60 @@ body {
 
 .calm { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-2); }
 
-#expense-status:empty, #spread-status:empty { display: none; }
+#expense-status:empty, #status:empty { display: none; }
 
 /* ---- income ---- */
 
-.income-form, .expense-form, .spread-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+.income-form, .expense-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+
+/* The expense panel's own furniture, laid across both of its columns. */
+.expense-form > .screenshot-button,
+.expense-form > .progress,
+.expense-form > .status { grid-column: span 2; }
+.screenshot-button { margin: 0; }
+
+/* A wrapper whose children join the form's grid rather than nesting inside it. */
+.form-block { display: contents; }
+
+.switch {
+  grid-column: span 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+}
+.switch-input {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--rule);
+  position: relative;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+.switch-input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(21, 32, 28, 0.25);
+  transition: transform 160ms ease;
+}
+.switch-input:checked { background: var(--amber); }
+.switch-input:checked::after { transform: translateX(18px); }
+.switch-input:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.switch-text { font-size: 15px; color: var(--ink); }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field label {
   font-size: 10.5px;
@@ -602,11 +651,12 @@ body {
 
 /* ---- capture ---- */
 
-/* Three targets, one under the thumb: Add is the loudest, and the other two
-   are always there so nothing on this screen needs scrolling to reach. */
+/* Two targets, one under the thumb: Expense is the loudest, and Income sits
+   beside it. A screenshot and a spread are both ways into an expense, so they
+   live inside that sheet rather than taking a third of this row. */
 .capture {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-bottom: 14px;
 }

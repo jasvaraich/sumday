@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <div class="sheet">
@@ -38,9 +38,8 @@
   </section>
 
   <div class="capture">
-    <button type="button" class="capture-button capture-primary" id="add-open">Add</button>
-    <label class="capture-button" id="pick" for="file">Screenshot</label>
-    <button type="button" class="capture-button" id="spread-open">Spread</button>
+    <button type="button" class="capture-button capture-primary" id="add-open">Expense</button>
+    <button type="button" class="capture-button" id="income-open">Income</button>
     <input type="file" id="file" accept="image/*" class="sr-only">
   </div>
 
@@ -77,14 +76,6 @@
   <details class="card more" id="spread-details">
     <summary class="label">Spread expenses</summary>
     <ul class="income-list spread-list" id="spread-list"></ul>
-  </details>
-
-  <details class="card more" id="import-details">
-    <summary class="label">Import from Wallet</summary>
-    <p class="hint">A screenshot of the Amex card’s “Latest Transactions” list, read on this phone.</p>
-    <div class="progress" id="progress" hidden><span class="bar" id="bar"></span></div>
-    <p class="status" id="status" role="status" aria-live="polite"></p>
-    <p class="footnote" id="storage-note">Read in this page: the image is never uploaded. The text engine downloads once (about 15 MB) and is then cached.</p>
   </details>
 
   <details class="card more">
@@ -141,11 +132,12 @@
     </div>
     <p class="meta-line" id="raw-meta"></p>
     <ol class="lines" id="lines"></ol>
+    <p class="footnote" id="storage-note">Read in this page: the image is never uploaded. The text engine downloads once (about 15 MB) and is then cached.</p>
   </section>
 
   <footer class="foot">
     <p>Add to Home Screen from Safari’s Share menu to run it standalone.</p>
-    <p><a href="./tests.html">Tests</a></p>
+    <p><a href="./tests.html">Tests</a> · <a href="./reframe.html">Reframe</a></p>
   </footer>
 </div>
 
@@ -159,23 +151,52 @@
     <div class="segments" role="tablist" aria-label="What are you adding">
       <button type="button" class="segment is-active" data-add="expense" role="tab" aria-selected="true">Expense</button>
       <button type="button" class="segment" data-add="income" role="tab" aria-selected="false">Income</button>
-      <button type="button" class="segment" data-add="spread" role="tab" aria-selected="false">Spread</button>
     </div>
 
     <div class="panel-body">
       <form class="expense-form add-form" id="expense-form" data-panel="expense">
+        <label class="block-button screenshot-button" id="pick" for="file">Read a screenshot instead</label>
+        <div class="progress" id="progress" hidden><span class="bar" id="bar"></span></div>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+
         <div class="field">
           <label for="expense-amount">Amount</label>
           <input id="expense-amount" type="text" inputmode="decimal" placeholder="12.50" autocomplete="off" required>
         </div>
-        <div class="field">
-          <label for="expense-day">Day</label>
-          <input id="expense-day" type="date" required>
+
+        <label class="switch" for="spread-toggle">
+          <input id="spread-toggle" class="switch-input" type="checkbox">
+          <span class="switch-text">Spread over days</span>
+        </label>
+
+        <div class="form-block" id="expense-plain">
+          <div class="field">
+            <label for="expense-day">Day</label>
+            <input id="expense-day" type="date" required>
+          </div>
         </div>
+
+        <div class="form-block" id="expense-spread" hidden>
+          <div class="field">
+            <label for="spread-days">Covers, days</label>
+            <input id="spread-days" type="number" inputmode="numeric" min="1" step="1" value="30">
+          </div>
+          <div class="puck" role="group" aria-label="How often it comes round">
+            <button type="button" class="puck-option" data-period="week" aria-pressed="false">Weekly</button>
+            <button type="button" class="puck-option" data-period="fortnight" aria-pressed="false">Biweekly</button>
+            <button type="button" class="puck-option" data-period="month" aria-pressed="false">Monthly</button>
+          </div>
+          <div class="field">
+            <label for="spread-start">From</label>
+            <input id="spread-start" type="date">
+          </div>
+        </div>
+
         <div class="field wide">
           <label for="expense-name">What</label>
           <input id="expense-name" type="text" placeholder="Coffee" autocomplete="off">
         </div>
+
         <p class="status" id="expense-status" role="status" aria-live="polite"></p>
       </form>
 
@@ -199,30 +220,6 @@
         <p class="status" id="income-status" role="status" aria-live="polite"></p>
       </form>
 
-      <form class="spread-form add-form" id="spread-form" data-panel="spread" hidden>
-        <div class="field">
-          <label for="spread-amount">Amount</label>
-          <input id="spread-amount" type="text" inputmode="decimal" placeholder="1200.00" autocomplete="off" required>
-        </div>
-        <div class="field">
-          <label for="spread-days">Covers, days</label>
-          <input id="spread-days" type="number" inputmode="numeric" min="1" step="1" value="30" required>
-        </div>
-        <div class="puck" role="group" aria-label="How often it comes round">
-          <button type="button" class="puck-option" data-period="week" aria-pressed="false">Weekly</button>
-          <button type="button" class="puck-option" data-period="fortnight" aria-pressed="false">Biweekly</button>
-          <button type="button" class="puck-option" data-period="month" aria-pressed="false">Monthly</button>
-        </div>
-        <div class="field">
-          <label for="spread-start">From</label>
-          <input id="spread-start" type="date" required>
-        </div>
-        <div class="field">
-          <label for="spread-name">What</label>
-          <input id="spread-name" type="text" placeholder="Rent" autocomplete="off">
-        </div>
-        <p class="status" id="spread-status" role="status" aria-live="polite"></p>
-      </form>
     </div>
 
     <div class="panel-foot">
@@ -249,6 +246,6 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

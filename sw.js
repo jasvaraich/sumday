@@ -1,14 +1,20 @@
 /**
  * Offline: the app opens with no signal, on the copy it last saw online.
  *
- * The network is asked first, so a push reaches the phone on its next launch
- * instead of leaving an old build pinned; the cache is only the fallback, and it
- * is rewritten on every successful fetch. Once the page is open the ledger comes
- * from this phone anyway, so nothing else needs a connection.
+ * The shell is cached once, as a single snapshot, and served from that snapshot.
+ * That matters more than freshness: fetching each file on its own let a page
+ * come from the network while its script came from the cache, and new markup
+ * with an old script is a dead screen. One snapshot cannot be mixed.
+ *
+ * A new build reaches the phone when this file changes. Bump CACHE and the
+ * ?v= on index.html's styles.css and app.js together on every deploy: the
+ * preview host keeps its own copy of a file it has already served, and only a
+ * new address is guaranteed to come from this build. The install then keeps the
+ * new snapshot whole, the activate drops the old one, and app.js reloads the
+ * page once through its controllerchange listener.
  */
 
-const CACHE = 'sumday-shell-v1';
-const TIMEOUT = 2500;
+const CACHE = 'sumday-shell-v3';
 
 /** The reader's engine, precached so the script tag is there offline too. */
 const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
@@ -21,8 +27,8 @@ const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.m
 const SHELL = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
+  './styles.css?v=3',
+  './app.js?v=3',
   './parser.js',
   './ledger.js',
   './storage.js',
@@ -35,6 +41,7 @@ const SHELL = [
   './icons/icon-512.png',
   './tests.html',
   './tests/fixtures.js',
+  './reframe.html',
   ENGINE,
 ];
 
@@ -73,28 +80,36 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(serve(request));
 });
 
+/**
+ * From the snapshot, which is one build. The network is asked only for
+ * something the snapshot does not hold, and whatever it returns joins it.
+ */
 async function serve(request) {
   const cache = await caches.open(CACHE);
-  // A page is always opened from the one copy, whatever address it was asked for,
-  // so "…/" and "…/index.html" are the same page here.
-  const isPage = request.mode === 'navigate';
-  const key = isPage ? './index.html' : request;
-  const cached = await cache.match(key, { ignoreSearch: true });
 
-  try {
-    const response = await within(fetch(request), TIMEOUT);
-    if (response && (response.ok || response.type === 'opaque')) {
-      await remember(cache, key, response.clone());
-    }
-    return response;
-  } catch (error) {
-    if (cached) return cached;
-    if (isPage) {
-      const shell = await cache.match('./index.html') || await cache.match('./');
-      if (shell) return shell;
-    }
-    throw error;
+  // A page is opened from the copy kept under its own name, so "…/" and
+  // "…/index.html" are the app and "…/reframe.html" is the note, online or not.
+  const isPage = request.mode === 'navigate';
+  const key = isPage ? pageKey(request.url) : request;
+  const cached = await cache.match(key, { ignoreSearch: true });
+  if (cached) return cached;
+
+  const response = await fetch(request);
+  if (response && (response.ok || response.type === 'opaque')) {
+    await remember(cache, key, response.clone());
   }
+  return response;
+}
+
+/**
+ * The cache key for a page the browser is opening: its own file name, or the
+ * app for the address that has none. "…/" and "…/index.html" are the app; a
+ * sibling page such as reframe.html keeps its own copy.
+ */
+function pageKey(href) {
+  const path = new URL(href).pathname;
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return name.includes('.') ? `./${name}` : './index.html';
 }
 
 async function remember(cache, key, response) {
@@ -103,14 +118,4 @@ async function remember(cache, key, response) {
   } catch (error) {
     // Out of room: a missing copy only means a worse launch with no signal.
   }
-}
-
-function within(promise, milliseconds) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('no answer in time')), milliseconds);
-    promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (error) => { clearTimeout(timer); reject(error); },
-    );
-  });
 }
