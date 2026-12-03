@@ -5,8 +5,8 @@
  */
 
 import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
-import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, incomeShare, shareOf, MANUAL_DATE_SOURCE } from './ledger.js';
-import { loadLedger, saveLedger, addTransactions, addIncome, removeIncome, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, forgetVault } from './storage.js';
+import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, MANUAL_DATE_SOURCE } from './ledger.js';
+import { loadLedger, saveLedger, addTransactions, addIncome, removeIncome, addSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, forgetVault } from './storage.js';
 import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
 import { vaultSettings, vaultRead, vaultWrite } from './vault.js';
 
@@ -22,18 +22,42 @@ const els = {
   monthNext: document.getElementById('month-next'),
   calendar: document.getElementById('calendar'),
   dayRows: document.getElementById('day-rows'),
-  addExpenseToggle: document.getElementById('add-expense-toggle'),
+  addOpen: document.getElementById('add-open'),
+  spreadOpen: document.getElementById('spread-open'),
+  addSheet: document.getElementById('add-sheet'),
+  addClose: document.getElementById('add-close'),
+  addSave: document.getElementById('add-save'),
+  addSegments: [...document.querySelectorAll('.segment')],
+  addForms: [...document.querySelectorAll('.add-form')],
+  weekLabel: document.getElementById('week-label'),
+  weekCalendar: document.getElementById('week-calendar'),
+  weekPrev: document.getElementById('week-prev'),
+  weekNext: document.getElementById('week-next'),
+  monthOpen: document.getElementById('month-open'),
+  monthSheet: document.getElementById('month-sheet'),
+  monthClose: document.getElementById('month-close'),
+  importDetails: document.getElementById('import-details'),
   expenseForm: document.getElementById('expense-form'),
   expenseAmount: document.getElementById('expense-amount'),
   expenseDay: document.getElementById('expense-day'),
   expenseName: document.getElementById('expense-name'),
   expenseStatus: document.getElementById('expense-status'),
+  incomeStatus: document.getElementById('income-status'),
   incomeForm: document.getElementById('income-form'),
   incomeAmount: document.getElementById('income-amount'),
   incomeStart: document.getElementById('income-start'),
   incomeDays: document.getElementById('income-days'),
   incomeName: document.getElementById('income-name'),
   incomeList: document.getElementById('income-list'),
+  spreadForm: document.getElementById('spread-form'),
+  spreadAmount: document.getElementById('spread-amount'),
+  spreadStart: document.getElementById('spread-start'),
+  spreadDays: document.getElementById('spread-days'),
+  spreadName: document.getElementById('spread-name'),
+  spreadList: document.getElementById('spread-list'),
+  spreadStatus: document.getElementById('spread-status'),
+  daySpreadNote: document.getElementById('day-spread-note'),
+  puck: [...document.querySelectorAll('.puck-option')],
   pick: document.getElementById('pick'),
   file: document.getElementById('file'),
   progress: document.getElementById('progress'),
@@ -59,6 +83,10 @@ const els = {
   vaultForget: document.getElementById('vault-forget'),
   vaultNewToken: document.getElementById('vault-new-token'),
   vaultStatus: document.getElementById('vault-status'),
+  undo: document.getElementById('undo'),
+  undoText: document.getElementById('undo-text'),
+  undoButton: document.getElementById('undo-do'),
+  undoDismiss: document.getElementById('undo-close'),
 };
 
 // "$" means CAD on a Canadian phone, USD elsewhere.
@@ -95,9 +123,11 @@ function todayKey() {
 
 function renderAll() {
   renderDay();
+  renderWeekStrip();
   renderCalendar();
   renderDayRows();
   renderIncomes();
+  renderSpreads();
 }
 
 function renderDay() {
@@ -106,6 +136,7 @@ function renderDay() {
   els.dayLabel.textContent = shortDay(selected);
   els.dayToday.textContent = selected === todayKey() ? 'Today' : '';
   els.dayNote.hidden = ledger.incomes.length === 0;
+  els.daySpreadNote.hidden = ledger.spreads.length === 0;
 
   els.dayNet.textContent = signedAmount(totals.netCents);
   els.dayNet.className = totals.netCents > 0 ? 'day-net up'
@@ -114,6 +145,55 @@ function renderDay() {
 
   els.dayIncome.textContent = formatAmount(totals.incomeCents, currency());
   els.dayExpense.textContent = formatAmount(totals.expenseCents, currency());
+}
+
+/** One day in the week strip or the month: its number, its net, and what tapping it does. */
+function calendarCell(day, today) {
+  const cell = document.createElement('button');
+  cell.type = 'button';
+  cell.className = 'cal-cell';
+  if (day.key === today) cell.classList.add('today');
+  if (day.key === selected) cell.classList.add('selected');
+  if (day.netCents > 0) cell.classList.add('up');
+  if (day.netCents < 0) cell.classList.add('down');
+
+  const number = document.createElement('span');
+  number.className = 'num';
+  number.textContent = String(Number(day.key.slice(8)));
+
+  const net = document.createElement('span');
+  net.className = 'net';
+  const active = day.incomeCents !== 0 || day.expenseCents !== 0;
+  net.textContent = active ? compactAmount(day.netCents) : '';
+
+  cell.append(number, net);
+  cell.setAttribute('aria-label', `${longDay(day.key)}, ${signedAmount(day.netCents)}`);
+  cell.addEventListener('click', () => { selectDay(day.key); });
+  return cell;
+}
+
+/** The one day on screen, everywhere at once: the card, the strip and the month. */
+function selectDay(key) {
+  selected = key;
+  els.expenseDay.value = key;
+  view = { year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) };
+  renderDay();
+  renderWeekStrip();
+  renderCalendar();
+  renderDayRows();
+  if (els.monthSheet.open) els.monthSheet.close();
+}
+
+/** The week around the day on screen, Sunday first. */
+function renderWeekStrip() {
+  const days = weekTotals(selected, ledger);
+  const today = todayKey();
+  els.weekLabel.textContent = `${dayMonth(days[0].key)} – ${dayMonth(days[6].key)}`;
+
+  const cells = document.createDocumentFragment();
+  for (const day of days) cells.append(calendarCell(day, today));
+  els.weekCalendar.textContent = '';
+  els.weekCalendar.append(cells);
 }
 
 function renderCalendar() {
@@ -129,36 +209,7 @@ function renderCalendar() {
     blank.className = 'cal-cell blank';
     cells.append(blank);
   }
-
-  for (const day of days) {
-    const cell = document.createElement('button');
-    cell.type = 'button';
-    cell.className = 'cal-cell';
-    if (day.key === today) cell.classList.add('today');
-    if (day.key === selected) cell.classList.add('selected');
-    if (day.netCents > 0) cell.classList.add('up');
-    if (day.netCents < 0) cell.classList.add('down');
-
-    const number = document.createElement('span');
-    number.className = 'num';
-    number.textContent = String(Number(day.key.slice(8)));
-
-    const net = document.createElement('span');
-    net.className = 'net';
-    const active = day.incomeCents !== 0 || day.expenseCents !== 0;
-    net.textContent = active ? compactAmount(day.netCents) : '';
-
-    cell.append(number, net);
-    cell.setAttribute('aria-label', `${longDay(day.key)}, ${signedAmount(day.netCents)}`);
-    cell.addEventListener('click', () => {
-      selected = day.key;
-      els.expenseDay.value = day.key;
-      renderDay();
-      renderCalendar();
-      renderDayRows();
-    });
-    cells.append(cell);
-  }
+  for (const day of days) cells.append(calendarCell(day, today));
 
   els.calendar.textContent = '';
   els.calendar.append(cells);
@@ -238,8 +289,10 @@ function transactionElement(row) {
   remove.textContent = '×';
   remove.setAttribute('aria-label', `Remove ${row.merchant}`);
   remove.addEventListener('click', () => {
+    const before = snapshot(ledger);
     ledger = removeTransaction(ledger, row.fingerprint);
     persist('Removed.');
+    offerUndo(before, `Removed ${row.merchant || 'a row'} · ${formatAmount(mine, row.currencyCode)}`);
     renderAll();
   });
 
@@ -343,11 +396,14 @@ function amountsEditor(row) {
       return;
     }
 
+    const before = snapshot(ledger);
     ledger = setAmounts(ledger, row.fingerprint, total, mine);
-    editing = null;
     if (!commit()) {
-      setStatus('This browser would not save the amounts. Nothing is being kept on this device.', 'error');
+      note.textContent = 'This browser would not save the amounts. Nothing is being kept on this device.';
+      return;
     }
+    editing = null;
+    offerUndo(before, 'Amounts changed');
     renderAll();
   });
 
@@ -408,8 +464,10 @@ function renderIncomes() {
     remove.textContent = '×';
     remove.setAttribute('aria-label', 'Remove this income');
     remove.addEventListener('click', () => {
+      const before = snapshot(ledger);
       ledger = removeIncome(ledger, income.id);
       persist('Income removed.');
+      offerUndo(before, `Removed ${income.label || 'income'} · ${formatAmount(income.amountCents, currency())}`);
       renderAll();
     });
 
@@ -418,6 +476,121 @@ function renderIncomes() {
   }
   els.incomeList.append(list);
 }
+
+/** The expenses that cover a run of days, with the slice each day carries. */
+function renderSpreads() {
+  els.spreadList.textContent = '';
+
+  if (ledger.spreads.length === 0) {
+    const calm = document.createElement('li');
+    calm.className = 'calm';
+    calm.textContent = 'Nothing spread yet. Rent entered once lands on every day it covers.';
+    els.spreadList.append(calm);
+    return;
+  }
+
+  const list = document.createDocumentFragment();
+  for (const spread of ledger.spreads) {
+    const el = document.createElement('li');
+
+    const main = document.createElement('div');
+    main.className = 'income-main';
+
+    const name = document.createElement('div');
+    name.className = 'income-name';
+    name.textContent = spread.label || 'Spread expense';
+
+    const meta = document.createElement('div');
+    meta.className = 'income-meta';
+    const last = addDays(spread.startsOn, spread.coversDays - 1);
+    meta.textContent = `${formatAmount(spread.amountCents, currency())} from ${shortDay(spread.startsOn)} to ${shortDay(last)}`;
+
+    main.append(name, meta);
+
+    const share = document.createElement('div');
+    share.className = 'income-share';
+    share.textContent = `${formatAmount(expenseShare(spread, spread.startsOn), currency())}/day`;
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Remove this spread expense');
+    remove.addEventListener('click', () => {
+      const before = snapshot(ledger);
+      ledger = removeSpread(ledger, spread.id);
+      persist('Spread expense removed.');
+      offerUndo(
+        before,
+        `Removed ${spread.label || 'a spread expense'} · ${formatAmount(spread.amountCents, currency())}`,
+      );
+      renderAll();
+    });
+
+    el.append(main, share, remove);
+    list.append(el);
+  }
+  els.spreadList.append(list);
+}
+
+els.weekPrev.addEventListener('click', () => { selectDay(addDays(selected, -7)); });
+els.weekNext.addEventListener('click', () => { selectDay(addDays(selected, 7)); });
+
+els.monthOpen.addEventListener('click', () => {
+  renderCalendar();
+  els.monthSheet.showModal();
+});
+
+els.monthClose.addEventListener('click', () => { els.monthSheet.close(); });
+
+/* ---------------------------------------------------------------------- *
+ * The Add sheet
+ * ---------------------------------------------------------------------- */
+
+const ADD_LABELS = { expense: 'Add expense', income: 'Add income', spread: 'Spread it' };
+let addSegment = 'expense';
+
+function renderAdd() {
+  for (const button of els.addSegments) {
+    const active = button.dataset.add === addSegment;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', String(active));
+  }
+  for (const form of els.addForms) form.hidden = form.dataset.panel !== addSegment;
+  els.addSave.setAttribute('form', `${addSegment}-form`);
+  els.addSave.textContent = ADD_LABELS[addSegment];
+}
+
+function openAdd(segment) {
+  addSegment = segment;
+  renderAdd();
+  setExpenseStatus('', '');
+  setIncomeStatus('', '');
+  setSpreadStatus('', '');
+  if (segment === 'expense') els.expenseDay.value = selected;
+  if (!els.addSheet.open) els.addSheet.showModal();
+  focusSegment();
+}
+
+function closeAdd() {
+  if (els.addSheet.open) els.addSheet.close();
+}
+
+/** The amount field of the open segment, so the keypad comes up at once. */
+function focusSegment() {
+  const field = addSegment === 'expense' ? els.expenseAmount
+    : addSegment === 'income' ? els.incomeAmount
+    : els.spreadAmount;
+  field.focus();
+}
+
+for (const button of els.addSegments) {
+  button.addEventListener('click', () => { openAdd(button.dataset.add); });
+}
+
+els.addOpen.addEventListener('click', () => { openAdd('expense'); });
+els.spreadOpen.addEventListener('click', () => { openAdd('spread'); });
+els.addClose.addEventListener('click', () => { closeAdd(); });
 
 els.monthPrev.addEventListener('click', () => {
   view = view.month === 1 ? { year: view.year - 1, month: 12 } : { year: view.year, month: view.month - 1 };
@@ -435,6 +608,12 @@ els.monthNext.addEventListener('click', () => {
 
 els.incomeStart.value = todayKey();
 
+function setIncomeStatus(text, tone) {
+  els.incomeStatus.textContent = text;
+  if (tone) els.incomeStatus.dataset.tone = tone;
+  else delete els.incomeStatus.dataset.tone;
+}
+
 els.incomeForm.addEventListener('submit', (event) => {
   event.preventDefault();
 
@@ -443,11 +622,11 @@ els.incomeForm.addEventListener('submit', (event) => {
   const coversDays = Number(els.incomeDays.value);
 
   if (!Number.isFinite(amountCents) || amountCents <= 0) {
-    setStatus('Enter an amount, for example 1400.00.', 'error');
+    setIncomeStatus('Enter an amount, for example 1400.00.', 'error');
     return;
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) {
-    setStatus('Pick the day the money arrives.', 'error');
+    setIncomeStatus('Pick the day the money arrives.', 'error');
     return;
   }
 
@@ -469,10 +648,105 @@ els.incomeForm.addEventListener('submit', (event) => {
   els.incomeDays.value = '14';
 
   if (!saved) {
-    setStatus('This browser would not save the income. Nothing is being kept on this device.', 'error');
+    setIncomeStatus('This browser would not save the income. Nothing is being kept on this device.', 'error');
     return;
   }
-  setStatus(`${formatAmount(amountCents, currency())} over ${result.income.coversDays} days.`, 'done');
+  setIncomeStatus(`${formatAmount(amountCents, currency())} over ${result.income.coversDays} days.`, 'done');
+  closeAdd();
+});
+
+/* ---------------------------------------------------------------------- *
+ * An expense spread over the days it covers
+ * ---------------------------------------------------------------------- */
+
+els.spreadStart.value = todayKey();
+
+// The period chosen from the puck, kept only while the days still agree with it.
+let spreadPeriod = '';
+
+/** The days the chosen period covers from the day in the From field, or 0. */
+function daysForPeriod() {
+  const startsOn = els.spreadStart.value;
+  if (!spreadPeriod || !/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) return 0;
+  return periodDays(startsOn, spreadPeriod);
+}
+
+function renderPuck() {
+  for (const button of els.puck) {
+    const active = button.dataset.period === spreadPeriod;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  const days = daysForPeriod();
+  if (days > 0) els.spreadDays.value = String(days);
+}
+
+for (const button of els.puck) {
+  button.addEventListener('click', () => {
+    // Tapping the chosen one again lets the days field be typed freely.
+    spreadPeriod = button.dataset.period === spreadPeriod ? '' : button.dataset.period;
+    renderPuck();
+  });
+}
+
+// A month is as long as the month it starts in, so changing the day changes it.
+els.spreadStart.addEventListener('change', renderPuck);
+
+// Typing a number of days is the same as picking none of the three.
+els.spreadDays.addEventListener('input', () => {
+  if (spreadPeriod && Number(els.spreadDays.value) !== daysForPeriod()) {
+    spreadPeriod = '';
+    renderPuck();
+  }
+});
+
+function setSpreadStatus(text, tone) {
+  els.spreadStatus.textContent = text;
+  if (tone) els.spreadStatus.dataset.tone = tone;
+  else delete els.spreadStatus.dataset.tone;
+}
+
+els.spreadForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+
+  const amountCents = amountFromInput(els.spreadAmount.value);
+  const startsOn = els.spreadStart.value;
+  const coversDays = Number(els.spreadDays.value);
+
+  if (!Number.isFinite(amountCents) || amountCents <= 0) {
+    setSpreadStatus('Enter an amount, for example 1200.00.', 'error');
+    return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startsOn)) {
+    setSpreadStatus('Pick the first day it covers.', 'error');
+    return;
+  }
+
+  const result = addSpread(ledger, {
+    amountCents,
+    startsOn,
+    coversDays: Number.isFinite(coversDays) && coversDays > 0 ? coversDays : 1,
+    label: els.spreadName.value,
+  });
+  ledger = result.ledger;
+  const saved = commit();
+
+  selected = startsOn;
+  view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
+  renderAll();
+
+  els.spreadForm.reset();
+  els.spreadStart.value = todayKey();
+  els.spreadDays.value = '30';
+  spreadPeriod = '';
+  renderPuck();
+
+  if (!saved) {
+    setSpreadStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
+    return;
+  }
+  setSpreadStatus(`${formatAmount(amountCents, currency())} over ${result.spread.coversDays} days.`, 'done');
+  closeAdd();
 });
 
 /* ---------------------------------------------------------------------- *
@@ -486,16 +760,6 @@ function setExpenseStatus(text, tone) {
   if (tone) els.expenseStatus.dataset.tone = tone;
   else delete els.expenseStatus.dataset.tone;
 }
-
-els.addExpenseToggle.addEventListener('click', () => {
-  const opening = els.expenseForm.hidden;
-  els.expenseForm.hidden = !opening;
-  els.addExpenseToggle.textContent = opening ? 'Cancel' : 'Add an expense';
-  if (opening) {
-    els.expenseDay.value = selected;
-    els.expenseAmount.focus();
-  }
-});
 
 els.expenseForm.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -527,8 +791,6 @@ els.expenseForm.addEventListener('submit', (event) => {
 
   els.expenseForm.reset();
   els.expenseDay.value = date;
-  els.expenseForm.hidden = true;
-  els.addExpenseToggle.textContent = 'Add an expense';
 
   if (!saved) {
     setExpenseStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
@@ -538,6 +800,7 @@ els.expenseForm.addEventListener('submit', (event) => {
     `${result.transaction.merchant} · ${formatAmount(amountCents, 'CAD')} on ${shortDay(date)}.`,
     'done',
   );
+  closeAdd();
 });
 
 /* ---------------------------------------------------------------------- *
@@ -557,6 +820,7 @@ async function readScreenshot(file) {
   }
 
   els.pick.classList.add('is-busy');
+  els.importDetails.open = true;
   els.raw.hidden = true;
   setStatus('Reading the screenshot on this device…', '');
   setProgress(0);
@@ -768,6 +1032,52 @@ els.copy.addEventListener('click', async () => {
 });
 
 /* ---------------------------------------------------------------------- *
+ * Undo
+ * ---------------------------------------------------------------------- */
+
+// One step back, held in memory only: the ledger as it stood before the last
+// removal or amount change. A reload ends it, and a second change replaces it.
+let undo = null;
+
+function snapshot(current) {
+  return JSON.parse(JSON.stringify(current));
+}
+
+function offerUndo(before, message) {
+  undo = { ledger: before, message };
+  renderUndo();
+  // It sits in the day's card, so removing an income further down still brings
+  // it into view rather than leaving it unseen above.
+  els.undo.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function renderUndo() {
+  els.undo.hidden = !undo;
+  if (!undo) return;
+  els.undoText.textContent = undo.message;
+  els.undoButton.hidden = !undo.ledger;
+}
+
+els.undoButton.addEventListener('click', () => {
+  if (!undo || !undo.ledger) return;
+
+  const restored = undo.ledger;
+  ledger = restored;
+  editing = null;
+  const saved = commit();
+  undo = saved
+    ? null
+    : { ledger: null, message: 'This browser would not save the undo. Nothing is being kept on this device.' };
+  renderUndo();
+  renderAll();
+});
+
+els.undoDismiss.addEventListener('click', () => {
+  undo = null;
+  renderUndo();
+});
+
+/* ---------------------------------------------------------------------- *
  * Backup
  * ---------------------------------------------------------------------- */
 
@@ -775,6 +1085,16 @@ function setBackupStatus(text, tone) {
   els.backupStatus.textContent = text;
   if (tone) els.backupStatus.dataset.tone = tone;
   else delete els.backupStatus.dataset.tone;
+}
+
+/** "Restored 5 transactions, 1 income and 2 spread expenses, 3 already here." */
+function restoredMessage(result) {
+  const skipped = result.skippedTransactions + result.skippedIncomes + result.skippedSpreads;
+  const incomes = `${result.addedIncomes} income${result.addedIncomes === 1 ? '' : 's'}`;
+  const spreads = `${result.addedSpreads} spread expense${result.addedSpreads === 1 ? '' : 's'}`;
+  return `Restored ${result.addedTransactions} transaction${result.addedTransactions === 1 ? '' : 's'}, `
+    + `${incomes} and ${spreads}`
+    + `${skipped ? `, ${skipped} already here` : ''}.`;
 }
 
 const canCopy = Boolean(navigator.clipboard && navigator.clipboard.writeText);
@@ -843,13 +1163,7 @@ els.restoreFile.addEventListener('change', async () => {
     }
     renderAll();
 
-    const skipped = result.skippedTransactions + result.skippedIncomes;
-    setBackupStatus(
-      `Restored ${result.addedTransactions} transaction${result.addedTransactions === 1 ? '' : 's'} and `
-        + `${result.addedIncomes} income${result.addedIncomes === 1 ? '' : 's'}`
-        + `${skipped ? `, ${skipped} already here` : ''}.`,
-      'done',
-    );
+    setBackupStatus(restoredMessage(result), 'done');
   } catch (error) {
     setBackupStatus(error && error.message ? error.message : 'Could not read that file.', 'error');
   }
@@ -932,7 +1246,9 @@ async function pushVault() {
 }
 
 function isLedgerEmpty() {
-  return ledger.transactions.length === 0 && ledger.incomes.length === 0;
+  return ledger.transactions.length === 0
+    && ledger.incomes.length === 0
+    && ledger.spreads.length === 0;
 }
 
 async function restoreFromVault() {
@@ -953,13 +1269,7 @@ async function restoreFromVault() {
     }
     renderAll();
 
-    const skipped = result.skippedTransactions + result.skippedIncomes;
-    setVaultStatus(
-      `Restored ${result.addedTransactions} transaction${result.addedTransactions === 1 ? '' : 's'} and `
-        + `${result.addedIncomes} income${result.addedIncomes === 1 ? '' : 's'}`
-        + `${skipped ? `, ${skipped} already here` : ''}.`,
-      'done',
-    );
+    setVaultStatus(restoredMessage(result), 'done');
   } catch (error) {
     setVaultStatus(messageOf(error), 'error');
   }
@@ -1072,6 +1382,11 @@ function compactAmount(cents) {
 function shortDay(key) {
   const date = dateOf(key);
   return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** "Sep 21" — the month and day, for the week's heading. */
+function dayMonth(key) {
+  return dateOf(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function longDay(key) {

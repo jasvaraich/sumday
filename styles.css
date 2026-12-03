@@ -1,13 +1,58 @@
+/* The warm paper palette, and the same palette for a dark room: the greys,
+   the amber and the two money colours are picked again for contrast on dark,
+   so nothing is merely inverted. */
 :root {
+  /* Native parts — the date picker, the number pad's fields, scrollbars — take
+     their colours from this. */
+  color-scheme: light;
   --paper: #F7F4ED;
   --card: #FFFDF9;
   --border: #E7E1D4;
   --ink: #15201C;
   --ink-2: #6C7973;
+  --ink-3: #8A958F;
+  --ink-4: #A8B1AC;
+  --faint: #B9C0BC;
+  --rule: #F1ECE1;
+  --track: #EFEADF;
   --out: #B4482F;
   --in: #1F7A4D;
   --amber: #D98E1F;
   --amber-soft: #FBEED6;
+  --amber-line: #F1DDB6;
+  --amber-press: #F6E3C2;
+  /* The one filled button on a screen: ink on paper, by day; amber instead of a
+     white slab at night, so it stays the loudest thing without glaring. */
+  --primary: #15201C;
+  --primary-ink: #FFFDF9;
+  --primary-press: #0C1310;
+  --scrim: rgba(21, 32, 28, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #171614;
+    --card: #211F1B;
+    --border: #35312A;
+    --ink: #F2EEE5;
+    --ink-2: #ABA598;
+    --ink-3: #9A9488;
+    --ink-4: #8A8478;
+    --faint: #6F6A60;
+    --rule: #2C2924;
+    --track: #2A2722;
+    --out: #E4836A;
+    --in: #6FC49A;
+    --amber: #E7A44B;
+    --amber-soft: #2E2719;
+    --amber-line: #4A3D26;
+    --amber-press: #3A3020;
+    --primary: #E7A44B;
+    --primary-ink: #171614;
+    --primary-press: #D2913C;
+    --scrim: rgba(0, 0, 0, 0.6);
+  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -81,8 +126,8 @@ body {
   min-height: 50px;
   padding: 14px 16px;
   border-radius: 16px;
-  background: var(--ink);
-  color: #FFFDF9;
+  background: var(--primary);
+  color: var(--primary-ink);
   font-size: 17px;
   font-weight: 600;
   text-align: center;
@@ -91,8 +136,9 @@ body {
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.primary:active { background: #0C1310; }
+.primary:active { background: var(--primary-press); }
 .primary.is-busy { opacity: 0.5; pointer-events: none; }
+.capture-button.is-busy { opacity: 0.5; pointer-events: none; }
 
 .sr-only {
   position: absolute;
@@ -110,7 +156,7 @@ body {
   margin-top: 14px;
   height: 4px;
   border-radius: 2px;
-  background: #EFEADF;
+  background: var(--track);
   overflow: hidden;
 }
 .bar {
@@ -126,7 +172,7 @@ body {
 .status[data-tone="error"] { color: var(--out); }
 .status[data-tone="done"] { color: var(--ink); }
 
-.footnote { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: #8A958F; }
+.footnote { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
 
 /* ---- the day ---- */
 
@@ -161,7 +207,7 @@ body {
 .day-breakdown .in dd { color: var(--in); }
 .day-breakdown .out dd { color: var(--out); }
 
-.day-note { margin: 12px 0 0; font-size: 12.5px; color: #8A958F; }
+.day-note { margin: 12px 0 0; font-size: 12.5px; color: var(--ink-3); }
 
 /* ---- the month ---- */
 
@@ -189,7 +235,7 @@ body {
   font-size: 10px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #A8B1AC;
+  color: var(--ink-4);
 }
 
 .cal-cell {
@@ -220,7 +266,7 @@ body {
 .cal-cell.down .net { color: var(--out); }
 .cal-cell.today { border-color: var(--border); }
 .cal-cell.today .num { color: var(--ink); }
-.cal-cell.selected { background: var(--amber-soft); border-color: #F1DDB6; }
+.cal-cell.selected { background: var(--amber-soft); border-color: var(--amber-line); }
 
 /* ---- rows on the day ---- */
 
@@ -252,7 +298,7 @@ body {
   padding: 0 2px;
   border: 0;
   background: none;
-  color: #B9C0BC;
+  color: var(--faint);
   font-family: inherit;
   font-size: 17px;
   line-height: 1;
@@ -283,7 +329,7 @@ body {
   width: 112px;
   min-height: 40px;
   padding: 8px 12px;
-  border: 1px solid #F1DDB6;
+  border: 1px solid var(--amber-line);
   border-radius: 12px;
   background: var(--card);
   color: var(--ink);
@@ -295,7 +341,7 @@ body {
 .share-chip {
   min-height: 40px;
   padding: 8px 12px;
-  border: 1px solid #F1DDB6;
+  border: 1px solid var(--amber-line);
   border-radius: 12px;
   background: var(--card);
   color: var(--ink);
@@ -309,24 +355,25 @@ body {
   padding: 8px 18px;
   border: 0;
   border-radius: 12px;
-  background: var(--ink);
-  color: #FFFDF9;
+  background: var(--primary);
+  color: var(--primary-ink);
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
+.save-share:active { background: var(--primary-press); }
 .share-others { margin: 10px 0 0; font-size: 13px; color: var(--ink-2); min-height: 18px; }
 .share-note { margin: 8px 0 0; font-size: 13px; color: var(--out); }
 .share-note:empty { display: none; }
 
 .calm { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-2); }
 
-#expense-status:empty { display: none; }
+#expense-status:empty, #spread-status:empty { display: none; }
 
 /* ---- income ---- */
 
-.income-form, .expense-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+.income-form, .expense-form, .spread-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field label {
   font-size: 10.5px;
@@ -342,7 +389,7 @@ body {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #FFFDF9;
+  background: var(--card);
   color: var(--ink);
   font-family: inherit;
   font-size: 16px;
@@ -359,6 +406,34 @@ body {
 }
 
 .field.wide { grid-column: span 2; }
+
+/* ---- the quick pick of a period ---- */
+
+.puck {
+  grid-column: span 2;
+  display: flex;
+  gap: 6px;
+}
+.puck-option {
+  flex: 1 1 0;
+  min-height: 38px;
+  padding: 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.puck-option.is-active {
+  background: var(--amber-soft);
+  border-color: var(--amber-line);
+  color: var(--ink);
+}
+
 .secondary {
   grid-column: span 2;
   min-height: 44px;
@@ -372,10 +447,10 @@ body {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.secondary:active { background: #F6E3C2; }
+.secondary:active { background: var(--amber-press); }
 
 .income-list { list-style: none; margin: 14px 0 0; padding: 0; }
-.income-list li { display: flex; align-items: baseline; gap: 10px; padding: 11px 0; border-top: 1px solid #F1ECE1; }
+.income-list li { display: flex; align-items: baseline; gap: 10px; padding: 11px 0; border-top: 1px solid var(--rule); }
 .income-main { flex: 1 1 auto; min-width: 0; }
 .income-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .income-meta { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
@@ -388,6 +463,9 @@ body {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+/* A spread expense is the same shape, counted the other way. */
+.spread-list .income-share { color: var(--out); }
 
 /* ---- backup ---- */
 
@@ -430,7 +508,7 @@ body {
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.block-button:active { background: #F6E3C2; }
+.block-button:active { background: var(--amber-press); }
 
 /* ---- vault ---- */
 
@@ -456,14 +534,14 @@ body {
   align-items: baseline;
   gap: 10px;
   padding: 6px 0;
-  border-top: 1px solid #F1ECE1;
+  border-top: 1px solid var(--rule);
 }
 .lines li:first-child { border-top: 0; }
 .lines .n {
   flex: none;
   width: 20px;
   text-align: right;
-  color: #A8B1AC;
+  color: var(--ink-4);
   font-variant-numeric: tabular-nums;
 }
 .lines .t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
@@ -472,13 +550,178 @@ body {
   font-size: 10px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #A8B1AC;
+  color: var(--ink-4);
 }
-.lines li.dropped .t { color: #A8B1AC; }
+.lines li.dropped .t { color: var(--ink-4); }
 .lines li.amount .tag { color: var(--out); }
 .lines li.date .tag { color: var(--amber); }
 .lines li.date .t { background: var(--amber-soft); border-radius: 5px; }
 
-.foot { padding: 6px 8px 0; color: #8A958F; font-size: 12.5px; text-align: center; }
+.foot { padding: 6px 8px 0; color: var(--ink-3); font-size: 12.5px; text-align: center; }
 .foot p { margin: 4px 0; }
 .foot a { color: var(--ink-2); }
+
+/* ---- undo ---- */
+
+/* It sits in the day's own card, under the rows, so it is where the change was. */
+.undo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--amber-soft);
+}
+.undo-text { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.undo-button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.undo-close {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-4);
+  font-family: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+
+/* ---- capture ---- */
+
+/* Three targets, one under the thumb: Add is the loudest, and the other two
+   are always there so nothing on this screen needs scrolling to reach. */
+.capture {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.capture-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--amber-soft);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.capture-button:active { background: var(--amber-press); }
+.capture-primary { background: var(--primary); color: var(--primary-ink); }
+.capture-primary:active { background: var(--primary-press); }
+
+/* ---- the week ---- */
+
+.week-tools { display: flex; align-items: center; gap: 6px; }
+.week-tools .nav { margin-bottom: 0; }
+.week-tools .link-button { margin: 0; }
+.calendar.week .cal-cell { min-height: 52px; }
+
+/* ---- the sheets ---- */
+
+/* A panel rather than a page: the add form slides up over the screen it is
+   about, so what was on screen is still there when it closes. */
+.panel {
+  width: 100%;
+  max-width: 520px;
+  max-height: 86vh;
+  margin: auto auto 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 26px 26px 0 0;
+  background: var(--card);
+  color: var(--ink);
+}
+.panel::backdrop { background: var(--scrim); }
+.panel-inner {
+  display: flex;
+  flex-direction: column;
+  max-height: 86vh;
+  padding: 18px 18px 0;
+}
+.panel-head { align-items: center; margin-bottom: 14px; }
+.panel-head .label { margin: 0; }
+.panel-head .link-button { margin: 0; }
+.panel-body { overflow-y: auto; padding-bottom: 4px; }
+.panel-foot {
+  padding: 10px 0 calc(env(safe-area-inset-bottom, 0px) + 12px);
+  border-top: 1px solid var(--border);
+}
+.panel-foot .block-button {
+  margin: 0;
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.panel-foot .block-button:active { background: var(--primary-press); }
+
+.segments {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--rule);
+}
+.segment {
+  flex: 1 1 0;
+  min-height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.segment.is-active {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(21, 32, 28, 0.12);
+}
+
+/* ---- the folded sections ---- */
+
+.more > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary .label { margin: 0; }
+.more > summary::after {
+  content: '›';
+  color: var(--ink-4);
+  font-size: 16px;
+  line-height: 1;
+  transform: rotate(90deg);
+  transition: transform 160ms ease;
+}
+.more[open] > summary { margin-bottom: 12px; }
+.more[open] > summary::after { transform: rotate(-90deg); }

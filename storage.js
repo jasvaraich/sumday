@@ -14,7 +14,7 @@ const VAULT_KEY = 'sumday.vault.v1';
 const VERSION = 1;
 
 export function emptyLedger() {
-  return { version: VERSION, transactions: [], incomes: [] };
+  return { version: VERSION, transactions: [], incomes: [], spreads: [] };
 }
 
 export function loadLedger() {
@@ -27,6 +27,7 @@ export function loadLedger() {
       version: VERSION,
       transactions: Array.isArray(stored.transactions) ? stored.transactions : [],
       incomes: Array.isArray(stored.incomes) ? stored.incomes : [],
+      spreads: Array.isArray(stored.spreads) ? stored.spreads : [],
     };
   } catch (error) {
     return emptyLedger();
@@ -40,6 +41,7 @@ export function saveLedger(ledger) {
       version: VERSION,
       transactions: ledger.transactions,
       incomes: ledger.incomes,
+      spreads: ledger.spreads || [],
     }));
     return true;
   } catch (error) {
@@ -74,6 +76,28 @@ export function addIncome(ledger, input) {
 
 export function removeIncome(ledger, id) {
   return { ...ledger, incomes: ledger.incomes.filter((income) => income.id !== id) };
+}
+
+/**
+ * An expense that covers a run of days — rent, insurance, a big shop — entered
+ * once and divided over the days it covers, the way an income is. It is money
+ * out, so it lowers each of those days instead of raising it.
+ *
+ * @param {{amountCents: number, startsOn: string, coversDays?: number, label?: string}} input
+ */
+export function addSpread(ledger, input) {
+  const spread = {
+    id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    startsOn: input.startsOn,
+    amountCents: Math.round(input.amountCents),
+    coversDays: Math.max(1, Math.round(input.coversDays || 1)),
+    label: String(input.label || '').trim(),
+  };
+  return { spread, ledger: { ...ledger, spreads: (ledger.spreads || []).concat(spread) } };
+}
+
+export function removeSpread(ledger, id) {
+  return { ...ledger, spreads: (ledger.spreads || []).filter((spread) => spread.id !== id) };
 }
 
 export function removeTransaction(ledger, fingerprint) {

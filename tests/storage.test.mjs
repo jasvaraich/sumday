@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { addManualTransaction, setAmounts } from '../storage.js';
+import { addManualTransaction, setAmounts, addSpread, removeSpread } from '../storage.js';
 import { MANUAL_DATE_SOURCE, dayTotals, mergeTransactions, shareOf } from '../ledger.js';
 
 const EMPTY = { version: 1, transactions: [], incomes: [] };
@@ -41,6 +41,26 @@ test('two identical hand-added expenses both stay', () => {
 test('an expense of nothing, or on no day, is refused', () => {
   assert.throws(() => addManualTransaction(EMPTY, { date: '2026-09-24', amountCents: 0 }), TypeError);
   assert.throws(() => addManualTransaction(EMPTY, { date: 'someday', amountCents: 450 }), TypeError);
+});
+
+test('a spread expense divides over its days, and goes when it is removed', () => {
+  const { ledger, spread } = addSpread(EMPTY, {
+    startsOn: '2026-09-01',
+    amountCents: 120000,
+    coversDays: 30,
+    label: 'Rent',
+  });
+  assert.equal(spread.coversDays, 30);
+  assert.equal(dayTotals('2026-09-15', ledger).expenseCents, 4000);
+
+  const without = removeSpread(ledger, spread.id);
+  assert.equal(dayTotals('2026-09-15', without).expenseCents, 0);
+});
+
+test('a spread expense with no days still covers one day', () => {
+  const { ledger, spread } = addSpread(EMPTY, { startsOn: '2026-09-01', amountCents: 500, coversDays: 0, label: '' });
+  assert.equal(spread.coversDays, 1);
+  assert.equal(dayTotals('2026-09-01', ledger).expenseCents, 500);
 });
 
 test('an amount edit reaches the day, and the fingerprint survives it', () => {

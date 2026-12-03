@@ -79,6 +79,32 @@ test('restoring the same backup twice adds nothing the second time', () => {
   assert.equal(second.ledger.incomes.length, 1);
 });
 
+test('the daily totals cover the days a spread expense runs over', () => {
+  const lines = dailyTotalsToTsv({
+    spreads: [{ id: 's1', startsOn: '2026-09-01', amountCents: 3000, coversDays: 3, label: 'Rent' }],
+  }).split('\n');
+  assert.equal(lines.length, 4, 'three days plus the header');
+  assert.equal(lines[1], '2026-09-01\t0.00\t10.00\t-10.00');
+  assert.equal(lines[3], '2026-09-03\t0.00\t10.00\t-10.00');
+});
+
+test('a spread expense survives a backup and restores once', () => {
+  const source = {
+    ...LEDGER,
+    spreads: [{ id: 's1', startsOn: '2026-09-01', amountCents: 120000, coversDays: 30, label: 'Rent' }],
+  };
+  const incoming = readBackup(backupToText(source));
+  assert.equal(incoming.spreads.length, 1);
+
+  const first = mergeBackup({ version: 1, transactions: [], incomes: [], spreads: [] }, incoming);
+  assert.equal(first.addedSpreads, 1);
+
+  const second = mergeBackup(first.ledger, incoming);
+  assert.equal(second.addedSpreads, 0);
+  assert.equal(second.skippedSpreads, 1);
+  assert.equal(second.ledger.spreads.length, 1);
+});
+
 test('a file that is not a backup is refused, with a reason', () => {
   assert.throws(() => readBackup('not json'), /JSON/);
   assert.throws(() => readBackup('{"hello":true}'), /SumDay backup/);

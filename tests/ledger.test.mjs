@@ -10,13 +10,17 @@ import assert from 'node:assert/strict';
 import {
   dayKey,
   addDays,
+  addMonths,
+  periodDays,
   dayDifference,
   weekdayOf,
   daysInMonth,
   dayKeyOf,
   incomeShare,
+  expenseShare,
   dayTotals,
   monthTotals,
+  weekTotals,
   mergeTransactions,
   shareOf,
   withShare,
@@ -71,6 +75,26 @@ test('a month holds every day, in order', () => {
   assert.equal(dayKeyOf(2026, 9, 1), '2026-09-01');
 });
 
+test('a week runs Sunday to Saturday around the day asked for', () => {
+  const week = weekTotals('2026-09-24', {}); // a Thursday
+  assert.equal(week.length, 7);
+  assert.equal(week[0].key, '2026-09-20', 'the Sunday before it');
+  assert.equal(week[6].key, '2026-09-26', 'the Saturday after it');
+
+  const sunday = weekTotals('2026-09-20', {});
+  assert.equal(sunday[0].key, '2026-09-20', 'a Sunday starts its own week');
+  assert.equal(sunday[6].key, '2026-09-26');
+});
+
+test('the week carries what each of its days carries', () => {
+  const entries = {
+    spreads: [{ startsOn: '2026-09-01', amountCents: 120000, coversDays: 30, label: 'Rent' }],
+  };
+  const week = weekTotals('2026-09-24', entries);
+  const total = week.reduce((sum, day) => sum + day.expenseCents, 0);
+  assert.equal(total, 28000, 'seven days of a monthly rent');
+});
+
 test('day arithmetic crosses months, years and weekdays', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(addDays('2026-03-01', -1), '2026-02-28');
@@ -78,6 +102,55 @@ test('day arithmetic crosses months, years and weekdays', () => {
   assert.equal(dayDifference('2026-09-24', '2026-09-18'), -6);
   assert.equal(weekdayOf('2026-09-24'), 4, 'Thursday');
   assert.equal(dayKey(new Date(2026, 8, 24, 12, 0, 0)), '2026-09-24');
+});
+
+test('a spread expense puts its slice on each day it covers, as money out', () => {
+  const rent = { startsOn: '2026-09-01', amountCents: 120000, coversDays: 30, label: 'Rent' };
+  assert.equal(expenseShare(rent, '2026-09-01'), 4000);
+  assert.equal(expenseShare(rent, '2026-09-30'), 4000, 'the last day it covers');
+  assert.equal(expenseShare(rent, '2026-10-01'), 0, 'the day after it ends');
+
+  const totals = dayTotals('2026-09-15', { spreads: [rent] });
+  assert.equal(totals.expenseCents, 4000);
+  assert.equal(totals.incomeCents, 0);
+  assert.equal(totals.netCents, -4000);
+});
+
+test('a spread that does not divide evenly gives the leftover cents to the first days', () => {
+  const insurance = { startsOn: '2026-09-01', amountCents: 10000, coversDays: 3, label: 'Insurance' };
+  assert.equal(expenseShare(insurance, '2026-09-01'), 3334);
+  assert.equal(expenseShare(insurance, '2026-09-02'), 3333);
+  assert.equal(expenseShare(insurance, '2026-09-03'), 3333);
+});
+
+test('a cheque, a purchase and a spread all count in the same day', () => {
+  const entries = {
+    transactions: [{ date: '2026-09-24', merchant: 'Coffee', amountCents: 450 }],
+    incomes: [BIWEEKLY],
+    spreads: [{ startsOn: '2026-09-01', amountCents: 120000, coversDays: 30, label: 'Rent' }],
+  };
+  assert.deepEqual(dayTotals('2026-09-24', entries), {
+    key: '2026-09-24',
+    incomeCents: 10000,
+    expenseCents: 4450,
+    netCents: 5550,
+  });
+});
+
+test('a period covers a week, a fortnight, or the real length of the month', () => {
+  assert.equal(periodDays('2026-09-01', 'week'), 7);
+  assert.equal(periodDays('2026-09-01', 'fortnight'), 14);
+  assert.equal(periodDays('2026-09-01', 'month'), 30);
+  assert.equal(periodDays('2026-01-15', 'month'), 31, 'January into February');
+  assert.equal(periodDays('2026-02-01', 'month'), 28, 'February');
+  assert.equal(periodDays('2026-01-31', 'month'), 28, 'the day clamps to the shorter month');
+  assert.throws(() => periodDays('2026-09-01', 'year'), TypeError);
+});
+
+test("a month step keeps the day, or takes the month's last day", () => {
+  assert.equal(addMonths('2026-09-24', 1), '2026-10-24');
+  assert.equal(addMonths('2026-01-31', 1), '2026-02-28');
+  assert.equal(addMonths('2026-12-15', 1), '2027-01-15');
 });
 
 test('importing the same rows twice adds nothing the second time', () => {

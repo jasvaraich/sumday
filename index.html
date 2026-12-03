@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SumDay</title>
 <meta name="description" content="SumDay — one number per day, money in minus money out.">
-<meta name="theme-color" content="#F7F4ED">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4ED">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171614">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SumDay">
@@ -33,82 +34,61 @@
       <div class="out"><dt>Out</dt><dd id="day-expense">$0.00</dd></div>
     </dl>
     <p class="day-note" id="day-note" hidden>Income is spread across the days it covers.</p>
+    <p class="day-note" id="day-spread-note" hidden>Spread expenses count a slice on each day they cover.</p>
   </section>
+
+  <div class="capture">
+    <button type="button" class="capture-button capture-primary" id="add-open">Add</button>
+    <label class="capture-button" id="pick" for="file">Screenshot</label>
+    <button type="button" class="capture-button" id="spread-open">Spread</button>
+    <input type="file" id="file" accept="image/*" class="sr-only">
+  </div>
 
   <section class="card">
     <div class="label-row">
-      <h2 class="label" id="month-label"></h2>
-      <div class="month-nav">
-        <button type="button" class="nav" id="month-prev" aria-label="Previous month">‹</button>
-        <button type="button" class="nav" id="month-next" aria-label="Next month">›</button>
+      <h2 class="label" id="week-label">Week</h2>
+      <div class="week-tools">
+        <button type="button" class="nav" id="week-prev" aria-label="Previous week">‹</button>
+        <button type="button" class="nav" id="week-next" aria-label="Next week">›</button>
+        <button type="button" class="link-button" id="month-open">Month</button>
       </div>
     </div>
     <div class="weekdays" aria-hidden="true">
       <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
     </div>
-    <div class="calendar" id="calendar"></div>
+    <div class="calendar week" id="week-calendar"></div>
   </section>
 
   <section class="card">
-    <div class="label-row">
-      <h2 class="label">That day</h2>
-      <button type="button" class="link-button" id="add-expense-toggle">Add an expense</button>
-    </div>
-    <form class="expense-form" id="expense-form" hidden>
-      <div class="field">
-        <label for="expense-amount">Amount</label>
-        <input id="expense-amount" type="text" inputmode="decimal" placeholder="12.50" autocomplete="off" required>
-      </div>
-      <div class="field">
-        <label for="expense-day">Day</label>
-        <input id="expense-day" type="date" required>
-      </div>
-      <div class="field wide">
-        <label for="expense-name">What</label>
-        <input id="expense-name" type="text" placeholder="Coffee" autocomplete="off">
-      </div>
-      <button type="submit" class="secondary">Add expense</button>
-    </form>
-    <p class="status" id="expense-status" role="status" aria-live="polite"></p>
+    <h2 class="label">That day</h2>
     <div id="day-rows"></div>
+    <div class="undo" id="undo" role="status" aria-live="polite" hidden>
+      <span class="undo-text" id="undo-text"></span>
+      <button type="button" class="undo-button" id="undo-do">Undo</button>
+      <button type="button" class="undo-close" id="undo-close" aria-label="Dismiss">×</button>
+    </div>
   </section>
 
-  <section class="card">
-    <h2 class="label">Income</h2>
-    <form class="income-form" id="income-form">
-      <div class="field">
-        <label for="income-amount">Amount</label>
-        <input id="income-amount" type="text" inputmode="decimal" placeholder="1400.00" autocomplete="off" required>
-      </div>
-      <div class="field">
-        <label for="income-days">Covers, days</label>
-        <input id="income-days" type="number" inputmode="numeric" min="1" step="1" value="14" required>
-      </div>
-      <div class="field">
-        <label for="income-start">Arrives</label>
-        <input id="income-start" type="date" required>
-      </div>
-      <div class="field">
-        <label for="income-name">What</label>
-        <input id="income-name" type="text" placeholder="Pay" autocomplete="off">
-      </div>
-      <button type="submit" class="secondary">Add income</button>
-    </form>
+  <details class="card more" id="income-details">
+    <summary class="label">Income</summary>
     <ul class="income-list" id="income-list"></ul>
-  </section>
+  </details>
 
-  <section class="card">
-    <h2 class="label">Import from Wallet</h2>
-    <p class="hint">A screenshot of the Amex card’s “Latest Transactions” list.</p>
-    <label class="primary" id="pick" for="file">Choose a screenshot</label>
-    <input type="file" id="file" accept="image/*" class="sr-only">
+  <details class="card more" id="spread-details">
+    <summary class="label">Spread expenses</summary>
+    <ul class="income-list spread-list" id="spread-list"></ul>
+  </details>
+
+  <details class="card more" id="import-details">
+    <summary class="label">Import from Wallet</summary>
+    <p class="hint">A screenshot of the Amex card’s “Latest Transactions” list, read on this phone.</p>
     <div class="progress" id="progress" hidden><span class="bar" id="bar"></span></div>
     <p class="status" id="status" role="status" aria-live="polite"></p>
     <p class="footnote" id="storage-note">Read in this page: the image is never uploaded. The text engine downloads once (about 15 MB) and is then cached.</p>
-  </section>
+  </details>
 
-  <section class="card">
-    <h2 class="label">Backup</h2>
+  <details class="card more">
+    <summary class="label">Backup</summary>
     <p class="hint">Everything stays on this phone. Copy it out, or save a file you can put back.</p>
     <div class="backup-actions">
       <button type="button" class="chip" id="copy-transactions">Copy transactions</button>
@@ -119,10 +99,10 @@
     <input type="file" id="restore-file" accept="application/json,.json" class="sr-only">
     <p class="status" id="backup-status" role="status" aria-live="polite"></p>
     <p class="footnote">The spreadsheet copy is tab-separated: paste it straight into a sheet. Amount is your part of each charge, Charged is the full card amount, and expenses are negative.</p>
-  </section>
+  </details>
 
-  <section class="card">
-    <h2 class="label">Vault</h2>
+  <details class="card more">
+    <summary class="label">Vault</summary>
     <p class="hint">An automatic copy of this ledger in a private GitHub repository you own. It saves a couple of seconds after anything changes.</p>
 
     <button type="button" class="block-button" id="vault-setup">Set up the vault</button>
@@ -152,7 +132,7 @@
 
     <p class="status" id="vault-status" role="status" aria-live="polite"></p>
     <p class="footnote">The token stays on this phone and never goes into a backup file. It needs Contents: read and write on that one repository.</p>
-  </section>
+  </details>
 
   <section class="card" id="raw" hidden>
     <div class="label-row">
@@ -168,6 +148,105 @@
     <p><a href="./tests.html">Tests</a></p>
   </footer>
 </div>
+
+<dialog class="panel" id="add-sheet" aria-labelledby="add-title">
+  <div class="panel-inner">
+    <div class="label-row panel-head">
+      <h2 class="label" id="add-title">Add</h2>
+      <button type="button" class="link-button" id="add-close">Close</button>
+    </div>
+
+    <div class="segments" role="tablist" aria-label="What are you adding">
+      <button type="button" class="segment is-active" data-add="expense" role="tab" aria-selected="true">Expense</button>
+      <button type="button" class="segment" data-add="income" role="tab" aria-selected="false">Income</button>
+      <button type="button" class="segment" data-add="spread" role="tab" aria-selected="false">Spread</button>
+    </div>
+
+    <div class="panel-body">
+      <form class="expense-form add-form" id="expense-form" data-panel="expense">
+        <div class="field">
+          <label for="expense-amount">Amount</label>
+          <input id="expense-amount" type="text" inputmode="decimal" placeholder="12.50" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="expense-day">Day</label>
+          <input id="expense-day" type="date" required>
+        </div>
+        <div class="field wide">
+          <label for="expense-name">What</label>
+          <input id="expense-name" type="text" placeholder="Coffee" autocomplete="off">
+        </div>
+        <p class="status" id="expense-status" role="status" aria-live="polite"></p>
+      </form>
+
+      <form class="income-form add-form" id="income-form" data-panel="income" hidden>
+        <div class="field">
+          <label for="income-amount">Amount</label>
+          <input id="income-amount" type="text" inputmode="decimal" placeholder="1400.00" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="income-days">Covers, days</label>
+          <input id="income-days" type="number" inputmode="numeric" min="1" step="1" value="14" required>
+        </div>
+        <div class="field">
+          <label for="income-start">Arrives</label>
+          <input id="income-start" type="date" required>
+        </div>
+        <div class="field">
+          <label for="income-name">What</label>
+          <input id="income-name" type="text" placeholder="Pay" autocomplete="off">
+        </div>
+        <p class="status" id="income-status" role="status" aria-live="polite"></p>
+      </form>
+
+      <form class="spread-form add-form" id="spread-form" data-panel="spread" hidden>
+        <div class="field">
+          <label for="spread-amount">Amount</label>
+          <input id="spread-amount" type="text" inputmode="decimal" placeholder="1200.00" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label for="spread-days">Covers, days</label>
+          <input id="spread-days" type="number" inputmode="numeric" min="1" step="1" value="30" required>
+        </div>
+        <div class="puck" role="group" aria-label="How often it comes round">
+          <button type="button" class="puck-option" data-period="week" aria-pressed="false">Weekly</button>
+          <button type="button" class="puck-option" data-period="fortnight" aria-pressed="false">Biweekly</button>
+          <button type="button" class="puck-option" data-period="month" aria-pressed="false">Monthly</button>
+        </div>
+        <div class="field">
+          <label for="spread-start">From</label>
+          <input id="spread-start" type="date" required>
+        </div>
+        <div class="field">
+          <label for="spread-name">What</label>
+          <input id="spread-name" type="text" placeholder="Rent" autocomplete="off">
+        </div>
+        <p class="status" id="spread-status" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+
+    <div class="panel-foot">
+      <button type="submit" class="block-button" id="add-save" form="expense-form">Add expense</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="panel" id="month-sheet" aria-labelledby="month-label">
+  <div class="panel-inner">
+    <div class="label-row panel-head">
+      <h2 class="label" id="month-label"></h2>
+      <div class="week-tools">
+        <button type="button" class="nav" id="month-prev" aria-label="Previous month">‹</button>
+        <button type="button" class="nav" id="month-next" aria-label="Next month">›</button>
+        <button type="button" class="link-button" id="month-close">Close</button>
+      </div>
+    </div>
+    <div class="weekdays" aria-hidden="true">
+      <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+    </div>
+    <div class="calendar" id="calendar"></div>
+  </div>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script type="module" src="app.js"></script>

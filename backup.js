@@ -79,6 +79,7 @@ export function buildBackup(entries = {}, exportedAt = new Date()) {
     exportedAt: (exportedAt instanceof Date ? exportedAt : new Date(exportedAt)).toISOString(),
     transactions: entries.transactions || [],
     incomes: entries.incomes || [],
+    spreads: entries.spreads || [],
   };
 }
 
@@ -90,7 +91,7 @@ export function backupToText(entries = {}, exportedAt = new Date()) {
  * Read a backup file's text. Throws a TypeError with a plain message when the
  * text is not one; otherwise returns the entries it could make sense of.
  *
- * @returns {{transactions: object[], incomes: object[]}}
+ * @returns {{transactions: object[], incomes: object[], spreads: object[]}}
  */
 export function readBackup(text) {
   let parsed;
@@ -108,38 +109,58 @@ export function readBackup(text) {
 
   return {
     transactions: parsed.transactions.map(keepTransaction).filter(Boolean),
-    incomes: (Array.isArray(parsed.incomes) ? parsed.incomes : []).map(keepIncome).filter(Boolean),
+    incomes: periodEntries(parsed.incomes),
+    spreads: periodEntries(parsed.spreads),
   };
+}
+
+/** The entries that cover a run of days, kept only when they make sense. */
+function periodEntries(list) {
+  return (Array.isArray(list) ? list : []).map(keepPeriod).filter(Boolean);
 }
 
 /**
  * Put a backup back into a ledger without losing what is already there:
- * transactions are matched on their fingerprint, incomes on their id, so
- * restoring the same file twice adds nothing.
+ * transactions are matched on their fingerprint, and incomes and spread
+ * expenses on their id, so restoring the same file twice adds nothing.
  */
 export function mergeBackup(current = {}, incoming = {}) {
   const mergedTransactions = mergeTransactions(current.transactions || [], incoming.transactions || []);
 
-  const knownIds = new Set((current.incomes || []).map((income) => income.id));
-  const addedIncomes = [];
-  for (const income of incoming.incomes || []) {
-    const id = income.id || `i${income.startsOn}-${income.amountCents}-${income.coversDays}`;
-    if (knownIds.has(id)) continue;
-    knownIds.add(id);
-    addedIncomes.push({ ...income, id });
-  }
+  const incomes = mergePeriods(current.incomes || [], incoming.incomes || [], 'i');
+  const spreads = mergePeriods(current.spreads || [], incoming.spreads || [], 's');
 
   return {
     ledger: {
       ...current,
       transactions: mergedTransactions.transactions,
-      incomes: (current.incomes || []).concat(addedIncomes),
+      incomes: incomes.merged,
+      spreads: spreads.merged,
     },
     addedTransactions: mergedTransactions.added.length,
     skippedTransactions: mergedTransactions.skipped,
-    addedIncomes: addedIncomes.length,
-    skippedIncomes: (incoming.incomes || []).length - addedIncomes.length,
+    addedIncomes: incomes.added.length,
+    skippedIncomes: (incoming.incomes || []).length - incomes.added.length,
+    addedSpreads: spreads.added.length,
+    skippedSpreads: (incoming.spreads || []).length - spreads.added.length,
   };
+}
+
+/**
+ * Entries that cover a run of days are matched on their id. One with no id is
+ * given one built from what it says, which is the same for the same file, so a
+ * restore without ids still adds nothing the second time.
+ */
+function mergePeriods(current, incoming, prefix) {
+  const known = new Set(current.map((entry) => entry.id));
+  const added = [];
+  for (const entry of incoming) {
+    const id = entry.id || `${prefix}${entry.startsOn}-${entry.amountCents}-${entry.coversDays}`;
+    if (known.has(id)) continue;
+    known.add(id);
+    added.push({ ...entry, id });
+  }
+  return { merged: current.concat(added), added };
 }
 
 /* ------------------------------------------------------------------------- *
@@ -152,10 +173,10 @@ function activityRange(entries) {
   for (const transaction of entries.transactions || []) {
     if (DAY_RE.test(String(transaction.date))) days.push(String(transaction.date));
   }
-  for (const income of entries.incomes || []) {
-    if (!DAY_RE.test(String(income.startsOn))) continue;
-    days.push(String(income.startsOn));
-    days.push(addDays(String(income.startsOn), Math.max(1, Math.round(income.coversDays || 1)) - 1));
+  for (const entry of [...(entries.incomes || []), ...(entries.spreads || [])]) {
+    if (!DAY_RE.test(String(entry.startsOn))) continue;
+    days.push(String(entry.startsOn));
+    days.push(addDays(String(entry.startsOn), Math.max(1, Math.round(entry.coversDays || 1)) - 1));
   }
   if (days.length === 0) return null;
   days.sort();
@@ -204,7 +225,7 @@ function keepTransaction(entry) {
   return kept;
 }
 
-function keepIncome(entry) {
+function keepPeriod(entry) {
   if (!entry || typeof entry !== 'object') return null;
   if (!DAY_RE.test(String(entry.startsOn))) return null;
 

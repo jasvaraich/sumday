@@ -4,18 +4,39 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SumDay — parser test</title>
-<meta name="theme-color" content="#F7F4ED">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4ED">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171614">
 <style>
   :root {
+    color-scheme: light;
     --paper: #F7F4ED;
     --card: #FFFDF9;
     --border: #E7E1D4;
     --ink: #15201C;
     --ink-2: #6C7973;
+    --ink-3: #8A958F;
+    --rule: #F1ECE1;
     --out: #B4482F;
     --in: #1F7A4D;
     --amber: #D98E1F;
     --amber-soft: #FBEED6;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --paper: #171614;
+      --card: #211F1B;
+      --border: #35312A;
+      --ink: #F2EEE5;
+      --ink-2: #ABA598;
+      --ink-3: #9A9488;
+      --rule: #2C2924;
+      --out: #E4836A;
+      --in: #6FC49A;
+      --amber: #E7A44B;
+      --amber-soft: #2E2719;
+    }
   }
 
   *, *::before, *::after { box-sizing: border-box; }
@@ -57,7 +78,7 @@
   .summary[data-tone="fail"] { color: var(--out); }
 
   .checks { list-style: none; margin: 12px 0 0; padding: 0; font-size: 14px; }
-  .checks li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #F1ECE1; }
+  .checks li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--rule); }
   .checks li:first-child { border-top: 0; }
   .checks .mark { flex: none; width: 1.1em; font-weight: 700; }
   .checks .pass .mark { color: var(--in); }
@@ -72,7 +93,7 @@
     overflow-wrap: anywhere;
   }
 
-  .txn { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid #F1ECE1; }
+  .txn { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid var(--rule); }
   .txn:first-child { border-top: 0; }
   .txn-main { min-width: 0; }
   .txn-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
@@ -87,7 +108,7 @@
     white-space: nowrap;
   }
 
-  .foot { padding: 4px 8px 0; text-align: center; font-size: 12.5px; color: #8A958F; }
+  .foot { padding: 4px 8px 0; text-align: center; font-size: 12.5px; color: var(--ink-3); }
   .foot a { color: var(--ink-2); }
 </style>
 </head>
@@ -112,8 +133,8 @@
 
 <script type="module">
   import { parseTransactions, dollarCurrencyForLocale } from './parser.js';
-  import { dayTotals, incomeShare, mergeTransactions, addDays, withShare, MANUAL_DATE_SOURCE } from './ledger.js';
-  import { addManualTransaction, setAmounts } from './storage.js';
+  import { dayTotals, incomeShare, expenseShare, periodDays, weekTotals, mergeTransactions, addDays, withShare, MANUAL_DATE_SOURCE } from './ledger.js';
+  import { addManualTransaction, setAmounts, addSpread, removeSpread } from './storage.js';
   import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
   import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
   import {
@@ -340,6 +361,79 @@
 
     const again = mergeTransactions(edited.transactions, rows);
     return again.added.length === 0 ? true : `the second import added ${again.added.length} rows`;
+  });
+
+  check('the period puck gives a week, a fortnight, or the month\'s own length', () => {
+    const cases = [
+      ['2026-09-01', 'week', 7],
+      ['2026-09-01', 'fortnight', 14],
+      ['2026-09-01', 'month', 30],
+      ['2026-01-15', 'month', 31],
+      ['2026-02-01', 'month', 28],
+      ['2026-01-31', 'month', 28],
+    ];
+    const wrong = cases.filter(([startsOn, period, days]) => periodDays(startsOn, period) !== days);
+    return wrong.length === 0
+      ? true
+      : wrong.map(([startsOn, period, days]) => `${startsOn} ${period}: got ${periodDays(startsOn, period)}, expected ${days}`).join('\n');
+  });
+
+  check('a week runs Sunday to Saturday around the day asked for', () => {
+    const week = weekTotals('2026-09-24', {});
+    if (week.length !== 7) return `${week.length} days`;
+    if (week[0].key !== '2026-09-20') return `starts ${week[0].key}, expected 2026-09-20`;
+    if (week[6].key !== '2026-09-26') return `ends ${week[6].key}, expected 2026-09-26`;
+    return weekTotals('2026-09-20', {})[0].key === '2026-09-20'
+      ? true
+      : 'a Sunday does not start its own week';
+  });
+
+  check('a spread expense divides over its days, as money out', () => {
+    const rent = { startsOn: '2026-09-01', amountCents: 120000, coversDays: 30, label: 'Rent' };
+    const first = expenseShare(rent, '2026-09-01');
+    const last = expenseShare(rent, '2026-09-30');
+    const after = expenseShare(rent, '2026-10-01');
+    if (first !== 4000 || last !== 4000) return `expected $40.00 a day, got ${first} and ${last} cents`;
+    if (after !== 0) return `the day after it ends still has ${after} cents`;
+    const totals = dayTotals('2026-09-15', { spreads: [rent] });
+    return totals.netCents === -4000 ? true : `the day nets ${totals.netCents} cents, expected -4000`;
+  });
+
+  check('a cheque, a purchase and a spread all count in one day', () => {
+    const totals = dayTotals('2026-09-24', {
+      transactions: [{ date: '2026-09-24', merchant: 'Coffee', amountCents: 450 }],
+      incomes: [{ startsOn: '2026-09-18', amountCents: 140000, coversDays: 14, label: 'Pay' }],
+      spreads: [{ startsOn: '2026-09-01', amountCents: 120000, coversDays: 30, label: 'Rent' }],
+    });
+    return totals.netCents === 5550
+      ? true
+      : `net is ${totals.incomeCents} in minus ${totals.expenseCents} out, expected 10000 - 4450`;
+  });
+
+  check('a spread expense goes when it is removed', () => {
+    const empty = { version: 1, transactions: [], incomes: [], spreads: [] };
+    const { ledger, spread } = addSpread(empty, {
+      startsOn: '2026-09-01',
+      amountCents: 120000,
+      coversDays: 30,
+      label: 'Rent',
+    });
+    if (dayTotals('2026-09-15', ledger).expenseCents !== 4000) return 'the day does not carry its slice';
+    const without = removeSpread(ledger, spread.id);
+    return dayTotals('2026-09-15', without).expenseCents === 0 ? true : 'removing it left its slice behind';
+  });
+
+  check('a spread expense restores once, and not twice', () => {
+    const source = {
+      transactions: [],
+      incomes: [],
+      spreads: [{ id: 's1', startsOn: '2026-09-01', amountCents: 120000, coversDays: 30, label: 'Rent' }],
+    };
+    const incoming = readBackup(backupToText(source));
+    const first = mergeBackup({ transactions: [], incomes: [], spreads: [] }, incoming);
+    if (first.addedSpreads !== 1) return `restored ${first.addedSpreads} spread expenses, expected 1`;
+    const again = mergeBackup(first.ledger, incoming);
+    return again.addedSpreads === 0 ? true : `restoring twice added ${again.addedSpreads} more`;
   });
 
   check('the vault takes a repository address as well as owner/repo', () => {
