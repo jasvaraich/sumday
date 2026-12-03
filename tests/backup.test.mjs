@@ -13,6 +13,7 @@ import {
   backupToText,
   readBackup,
   mergeBackup,
+  restoredMessage,
 } from '../backup.js';
 
 const LEDGER = {
@@ -138,4 +139,22 @@ test('a share that does not fit its charge is dropped on restore', () => {
     incomes: [],
   }));
   assert.equal(incoming.transactions[0].shareCents, undefined);
+});
+
+
+test('the words for what a restore did count every kind it added', () => {
+  assert.equal(
+    restoredMessage({
+      addedTransactions: 5, addedIncomes: 1, addedSpreads: 1,
+      skippedTransactions: 0, skippedIncomes: 0, skippedSpreads: 0,
+    }),
+    'Restored 5 transactions, 1 income and 1 spread expense.',
+  );
+  assert.equal(
+    restoredMessage({
+      addedTransactions: 0, addedIncomes: 0, addedSpreads: 0,
+      skippedTransactions: 2, skippedIncomes: 0, skippedSpreads: 0,
+    }),
+    'Restored 0 transactions, 0 incomes and 0 spread expenses, 2 already here.',
+  );
 });

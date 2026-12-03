@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SumDay — Data</title>
+<meta name="description" content="SumDay — a copy of the ledger out of the phone, and back in.">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4ED">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171614">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SumDay">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css?v=18">
+</head>
+<body>
+<div class="sheet">
+  <header class="head">
+    <h1>Data</h1>
+    <p class="tagline">A copy out, and back in</p>
+  </header>
+
+  <section class="card">
+    <h2 class="label">Backup</h2>
+    <p class="hint">Everything stays on this phone. Copy it out, or save a file you can put back.</p>
+    <div class="backup-actions">
+      <button type="button" class="chip" id="copy-transactions">Copy transactions</button>
+      <button type="button" class="chip" id="copy-days">Copy daily totals</button>
+    </div>
+    <button type="button" class="block-button" id="save-backup">Save a backup file</button>
+    <label class="block-button" for="restore-file">Restore from a file</label>
+    <input type="file" id="restore-file" accept="application/json,.json" class="sr-only">
+    <p class="status" id="backup-status" role="status" aria-live="polite"></p>
+    <p class="footnote">The spreadsheet copy is tab-separated: paste it straight into a sheet. Amount is your part of each charge, Charged is the full card amount, and expenses are negative.</p>
+  </section>
+
+  <section class="card">
+    <h2 class="label">Vault</h2>
+    <p class="hint">An automatic copy of this ledger in a private GitHub repository you own. The app saves it a couple of seconds after anything changes.</p>
+
+    <button type="button" class="block-button" id="vault-setup">Set up the vault</button>
+
+    <form id="vault-form" hidden>
+      <div class="field">
+        <label for="vault-token">Token</label>
+        <input id="vault-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+      </div>
+      <div class="field">
+        <label for="vault-repository">Repository</label>
+        <input id="vault-repository" type="text" autocomplete="off" spellcheck="false" placeholder="your-name/sumday-data">
+      </div>
+      <button type="submit" class="block-button">Save the vault</button>
+    </form>
+
+    <div id="vault-connected" hidden>
+      <div class="backup-actions">
+        <button type="button" class="chip" id="vault-save-now">Save now</button>
+        <button type="button" class="chip" id="vault-restore">Restore</button>
+      </div>
+      <div class="vault-links">
+        <button type="button" class="link-button" id="vault-new-token">Use a new token</button>
+        <button type="button" class="link-button" id="vault-forget">Forget the vault</button>
+      </div>
+    </div>
+
+    <p class="status" id="vault-status" role="status" aria-live="polite"></p>
+    <p class="footnote">The token stays on this phone and never goes into a backup file. It needs Contents: read and write on that one repository.</p>
+  </section>
+
+  <p class="footnote" id="storage-note">This browser keeps the ledger for SumDay on this phone.</p>
+
+  <footer class="foot">
+    <p><a href="./index.html">Back to SumDay</a></p>
+  </footer>
+</div>
+
+<script type="module" src="data.js?v=5"></script>
+</body>
+</html>

@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { addManualTransaction, setAmounts, addSpread, removeSpread } from '../storage.js';
+import { addManualTransaction, setAmounts, addIncome, updateIncome, addSpread, updateSpread, removeSpread } from '../storage.js';
 import { MANUAL_DATE_SOURCE, dayTotals, mergeTransactions, shareOf } from '../ledger.js';
 
 const EMPTY = { version: 1, transactions: [], incomes: [] };
@@ -100,4 +100,48 @@ test('re-importing the same screenshot after an edit adds nothing', () => {
   );
 
   assert.equal(mergeTransactions(edited.transactions, rows).added.length, 0);
+});
+
+
+test('an edited income moves its slices to the days it now covers', () => {
+  const added = addIncome(EMPTY, {
+    startsOn: '2026-09-01',
+    amountCents: 140000,
+    coversDays: 14,
+    label: 'Pay',
+  });
+  const edited = updateIncome(added.ledger, added.income.id, {
+    startsOn: '2026-09-08',
+    amountCents: 140000,
+    coversDays: 14,
+    label: 'Pay',
+  });
+
+  assert.equal(edited.incomes.length, 1, 'an edit does not add a second cheque');
+  assert.equal(edited.incomes[0].id, added.income.id, 'the cheque keeps its identity');
+  assert.equal(dayTotals('2026-09-01', edited).incomeCents, 0, 'the day it covered before is free');
+  assert.equal(dayTotals('2026-09-08', edited).incomeCents, 10000, 'the new days carry a share');
+});
+
+test('an edited spread expense moves its slices, and a bad edit is refused', () => {
+  const added = addSpread(EMPTY, {
+    startsOn: '2026-09-01',
+    amountCents: 120000,
+    coversDays: 30,
+    label: 'Rent',
+  });
+  const edited = updateSpread(added.ledger, added.spread.id, {
+    startsOn: '2026-10-01',
+    amountCents: 60000,
+    coversDays: 30,
+    label: 'Rent',
+  });
+
+  assert.equal(dayTotals('2026-09-15', edited).expenseCents, 0, 'the old days are free');
+  assert.equal(dayTotals('2026-10-15', edited).expenseCents, 2000, 'the new days carry the slice');
+  assert.throws(() => updateSpread(added.ledger, added.spread.id, {
+    startsOn: '2026-10-01',
+    amountCents: 0,
+    coversDays: 30,
+  }), TypeError);
 });

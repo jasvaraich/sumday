@@ -240,3 +240,18 @@ function keepPeriod(entry) {
     label: typeof entry.label === 'string' ? entry.label : '',
   };
 }
+
+
+/**
+ * "Restored 5 transactions, 1 income and 2 spread expenses, 3 already here."
+ * The words for what a restore did, for both the Data page and if the app ever
+ * brings one back itself.
+ */
+export function restoredMessage(result) {
+  const skipped = result.skippedTransactions + result.skippedIncomes + result.skippedSpreads;
+  const incomes = `${result.addedIncomes} income${result.addedIncomes === 1 ? '' : 's'}`;
+  const spreads = `${result.addedSpreads} spread expense${result.addedSpreads === 1 ? '' : 's'}`;
+  return `Restored ${result.addedTransactions} transaction${result.addedTransactions === 1 ? '' : 's'}, `
+    + `${incomes} and ${spreads}`
+    + `${skipped ? `, ${skipped} already here` : ''}.`;
+}

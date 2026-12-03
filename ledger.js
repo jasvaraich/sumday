@@ -178,6 +178,13 @@ export function weekTotals(key, entries = {}) {
   return days;
 }
 
+/** True when nothing at all is recorded: no purchase, cheque or spread. */
+export function isLedgerEmpty(entries = {}) {
+  return (entries.transactions || []).length === 0
+    && (entries.incomes || []).length === 0
+    && (entries.spreads || []).length === 0;
+}
+
 /* ------------------------------------------------------------------------- *
  * Transactions
  * ------------------------------------------------------------------------- */

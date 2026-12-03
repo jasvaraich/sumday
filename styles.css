@@ -72,6 +72,9 @@ body {
 
 .sheet { max-width: 520px; margin: 0 auto; position: relative; }
 
+/* The browser's own blue focus ring clashes with the amber accent. */
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
 .head { padding: 0 6px 18px; }
 .head h1 {
   margin: 0;
@@ -282,6 +285,12 @@ body {
 .txn-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .txn-meta { margin-top: 3px; font-size: 13px; color: var(--ink-2); }
 .txn-source { white-space: nowrap; }
+
+/* The whole row is the way to its actions, so it has to feel tappable. */
+.txn[role="button"] {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
 .txn-amount {
   margin-left: auto;
   font-family: ui-rounded, -apple-system, system-ui, sans-serif;
@@ -306,6 +315,24 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 .remove:active { color: var(--out); }
+
+/* An income is money in, in the same row as money out. */
+.txn.in .txn-amount { color: var(--in); }
+
+/* A row that opens its own fields rather than holding buttons of its own. */
+.txn.row {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  font-family: inherit;
+  font-size: 16px;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.txn.row:active { background: var(--amber-soft); }
 
 .part-button { margin: 0 0 0 2px; font-size: 12.5px; white-space: nowrap; }
 
@@ -498,23 +525,33 @@ body {
 }
 .secondary:active { background: var(--amber-press); }
 
-.income-list { list-style: none; margin: 14px 0 0; padding: 0; }
-.income-list li { display: flex; align-items: baseline; gap: 10px; padding: 11px 0; border-top: 1px solid var(--rule); }
-.income-main { flex: 1 1 auto; min-width: 0; }
-.income-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.income-meta { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
-.income-share {
-  margin-left: auto;
-  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
-  font-size: 14px;
+/* ---- the day's groups ---- */
+
+.day-group + .day-group { margin-top: 16px; }
+.day-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 4px;
+  font-size: 10.5px;
   font-weight: 600;
-  color: var(--in);
-  white-space: nowrap;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.day-heading.in { color: var(--in); }
+.day-heading .sum {
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--out);
   font-variant-numeric: tabular-nums;
 }
-
-/* A spread expense is the same shape, counted the other way. */
-.spread-list .income-share { color: var(--out); }
+.day-heading.in .sum { color: var(--in); }
 
 /* ---- backup ---- */
 
@@ -717,15 +754,28 @@ body {
 .panel-head .link-button { margin: 0; }
 .panel-body { overflow-y: auto; padding-bottom: 4px; }
 .panel-foot {
+  display: flex;
+  gap: 8px;
   padding: 10px 0 calc(env(safe-area-inset-bottom, 0px) + 12px);
   border-top: 1px solid var(--border);
 }
 .panel-foot .block-button {
+  flex: 1 1 0;
+  /* Without this, the block-button's width:100% sets each button's automatic
+     minimum size, so the long label squeezes the other one instead of wrapping
+     inside the room it has. */
+  width: auto;
   margin: 0;
   background: var(--primary);
   color: var(--primary-ink);
 }
 .panel-foot .block-button:active { background: var(--primary-press); }
+.panel-foot .remove-entry {
+  flex: 0 0 auto;
+  background: var(--amber-soft);
+  color: var(--out);
+}
+.panel-foot .remove-entry:active { background: var(--amber-press); }
 
 .segments {
   display: flex;

@@ -7,14 +7,14 @@
  * with an old script is a dead screen. One snapshot cannot be mixed.
  *
  * A new build reaches the phone when this file changes. Bump CACHE and the
- * ?v= on index.html's styles.css and app.js together on every deploy: the
+ * ?v= on every page's styles.css and scripts together on every deploy: the
  * preview host keeps its own copy of a file it has already served, and only a
  * new address is guaranteed to come from this build. The install then keeps the
  * new snapshot whole, the activate drops the old one, and app.js reloads the
  * page once through its controllerchange listener.
  */
 
-const CACHE = 'sumday-shell-v3';
+const CACHE = 'sumday-shell-v18';
 
 /** The reader's engine, precached so the script tag is there offline too. */
 const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
@@ -27,8 +27,10 @@ const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.m
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=3',
-  './app.js?v=3',
+  './styles.css?v=18',
+  './app.js?v=18',
+  './data.html',
+  './data.js?v=5',
   './parser.js',
   './ledger.js',
   './storage.js',
@@ -41,7 +43,6 @@ const SHELL = [
   './icons/icon-512.png',
   './tests.html',
   './tests/fixtures.js',
-  './reframe.html',
   ENGINE,
 ];
 
@@ -88,7 +89,8 @@ async function serve(request) {
   const cache = await caches.open(CACHE);
 
   // A page is opened from the copy kept under its own name, so "…/" and
-  // "…/index.html" are the app and "…/reframe.html" is the note, online or not.
+  // "…/index.html" are the app and "…/tests.html" keeps its own copy, online
+  // or not, instead of being handed the app.
   const isPage = request.mode === 'navigate';
   const key = isPage ? pageKey(request.url) : request;
   const cached = await cache.match(key, { ignoreSearch: true });
@@ -104,7 +106,7 @@ async function serve(request) {
 /**
  * The cache key for a page the browser is opening: its own file name, or the
  * app for the address that has none. "…/" and "…/index.html" are the app; a
- * sibling page such as reframe.html keeps its own copy.
+ * sibling page such as tests.html keeps its own copy.
  */
 function pageKey(href) {
   const path = new URL(href).pathname;

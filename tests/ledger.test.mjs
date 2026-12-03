@@ -21,6 +21,7 @@ import {
   dayTotals,
   monthTotals,
   weekTotals,
+  isLedgerEmpty,
   mergeTransactions,
   shareOf,
   withShare,
@@ -235,4 +236,12 @@ test('a new row takes the next free repeat of its day, merchant and amount', () 
     fingerprintFor([], { date: '2026-09-24', merchant: 'Coffee', amountCents: 450 }),
     '2026-09-24|Coffee|450|0',
   );
+});
+
+
+test('a ledger is empty only when nothing at all is recorded', () => {
+  assert.equal(isLedgerEmpty({}), true);
+  assert.equal(isLedgerEmpty({ spreads: [{ startsOn: '2026-09-01', amountCents: 100, coversDays: 2 }] }), false);
+  assert.equal(isLedgerEmpty({ incomes: [BIWEEKLY] }), false);
+  assert.equal(isLedgerEmpty({ transactions: [{ date: '2026-09-24', amountCents: 100 }] }), false);
 });

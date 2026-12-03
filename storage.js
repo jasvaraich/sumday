@@ -100,6 +100,45 @@ export function removeSpread(ledger, id) {
   return { ...ledger, spreads: (ledger.spreads || []).filter((spread) => spread.id !== id) };
 }
 
+/**
+ * The same income with its amount, days or start changed. Its id stays, so the
+ * days it covers move with the edit rather than a second cheque appearing.
+ * @param {{amountCents: number, startsOn: string, coversDays?: number, label?: string}} input
+ */
+export function updateIncome(ledger, id, input) {
+  return {
+    ...ledger,
+    incomes: ledger.incomes.map((income) => (income.id === id ? periodEntry(income, input) : income)),
+  };
+}
+
+/** The same, for a spread expense: its slices move to the days it now covers. */
+export function updateSpread(ledger, id, input) {
+  return {
+    ...ledger,
+    spreads: (ledger.spreads || []).map((spread) => (spread.id === id ? periodEntry(spread, input) : spread)),
+  };
+}
+
+/** An entry's fields, checked the way the forms check them. */
+function periodEntry(entry, input) {
+  const amountCents = Math.round(input.amountCents);
+  if (!Number.isInteger(amountCents) || amountCents <= 0) {
+    throw new TypeError('update: an amount must be whole cents above zero');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input.startsOn))) {
+    throw new TypeError('update: the day must be "YYYY-MM-DD"');
+  }
+
+  return {
+    ...entry,
+    startsOn: String(input.startsOn),
+    amountCents,
+    coversDays: Math.max(1, Math.round(input.coversDays || 1)),
+    label: String(input.label || '').trim(),
+  };
+}
+
 export function removeTransaction(ledger, fingerprint) {
   return {
     ...ledger,
@@ -179,6 +218,7 @@ export function loadVault() {
       repo,
       token,
       lastSavedAt: typeof stored.lastSavedAt === 'string' ? stored.lastSavedAt : '',
+      lastError: typeof stored.lastError === 'string' ? stored.lastError : '',
     };
   } catch (error) {
     return null;
@@ -193,6 +233,7 @@ export function saveVault(settings) {
       repo: settings.repo,
       token: settings.token,
       lastSavedAt: settings.lastSavedAt || '',
+      lastError: settings.lastError || '',
     }));
     return true;
   } catch (error) {

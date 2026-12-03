@@ -5,10 +5,10 @@
  */
 
 import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
-import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, MANUAL_DATE_SOURCE } from './ledger.js';
-import { loadLedger, saveLedger, addTransactions, addIncome, removeIncome, addSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, forgetVault } from './storage.js';
-import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
-import { vaultSettings, vaultRead, vaultWrite } from './vault.js';
+import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, MANUAL_DATE_SOURCE } from './ledger.js';
+import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault } from './storage.js';
+import { backupToText } from './backup.js';
+import { vaultWrite } from './vault.js';
 
 const els = {
   dayLabel: document.getElementById('day-label'),
@@ -16,7 +16,6 @@ const els = {
   dayNet: document.getElementById('day-net'),
   dayIncome: document.getElementById('day-income'),
   dayExpense: document.getElementById('day-expense'),
-  dayNote: document.getElementById('day-note'),
   monthLabel: document.getElementById('month-label'),
   monthPrev: document.getElementById('month-prev'),
   monthNext: document.getElementById('month-next'),
@@ -47,14 +46,14 @@ const els = {
   incomeStart: document.getElementById('income-start'),
   incomeDays: document.getElementById('income-days'),
   incomeName: document.getElementById('income-name'),
-  incomeList: document.getElementById('income-list'),
   spreadStart: document.getElementById('spread-start'),
   spreadDays: document.getElementById('spread-days'),
   spreadToggle: document.getElementById('spread-toggle'),
   expensePlain: document.getElementById('expense-plain'),
   expenseSpread: document.getElementById('expense-spread'),
-  spreadList: document.getElementById('spread-list'),
-  daySpreadNote: document.getElementById('day-spread-note'),
+  addTitle: document.getElementById('add-title'),
+  addRemove: document.getElementById('add-remove'),
+  addSegmentsRow: document.getElementById('add-segments'),
   puck: [...document.querySelectorAll('.puck-option')],
   pick: document.getElementById('pick'),
   file: document.getElementById('file'),
@@ -66,21 +65,6 @@ const els = {
   rawMeta: document.getElementById('raw-meta'),
   lines: document.getElementById('lines'),
   copy: document.getElementById('copy'),
-  copyTransactions: document.getElementById('copy-transactions'),
-  copyDays: document.getElementById('copy-days'),
-  saveBackup: document.getElementById('save-backup'),
-  restoreFile: document.getElementById('restore-file'),
-  backupStatus: document.getElementById('backup-status'),
-  vaultSetup: document.getElementById('vault-setup'),
-  vaultForm: document.getElementById('vault-form'),
-  vaultToken: document.getElementById('vault-token'),
-  vaultRepository: document.getElementById('vault-repository'),
-  vaultConnected: document.getElementById('vault-connected'),
-  vaultSaveNow: document.getElementById('vault-save-now'),
-  vaultRestore: document.getElementById('vault-restore'),
-  vaultForget: document.getElementById('vault-forget'),
-  vaultNewToken: document.getElementById('vault-new-token'),
-  vaultStatus: document.getElementById('vault-status'),
   undo: document.getElementById('undo'),
   undoText: document.getElementById('undo-text'),
   undoButton: document.getElementById('undo-do'),
@@ -109,6 +93,7 @@ let selected = todayKey();
 let view = { year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) };
 let lastLines = [];
 let editing = null; // fingerprint of the transaction whose amounts panel is open
+let openRow = null; // fingerprint of the transaction whose actions are showing
 
 // Which period the puck shows, and which half of the expense panel is open.
 // Declared here, before the renders that read them, so the App is usable from
@@ -130,8 +115,6 @@ function renderAll() {
   renderWeekStrip();
   renderCalendar();
   renderDayRows();
-  renderIncomes();
-  renderSpreads();
 }
 
 function renderDay() {
@@ -139,8 +122,6 @@ function renderDay() {
 
   els.dayLabel.textContent = shortDay(selected);
   els.dayToday.textContent = selected === todayKey() ? 'Today' : '';
-  els.dayNote.hidden = ledger.incomes.length === 0;
-  els.daySpreadNote.hidden = ledger.spreads.length === 0;
 
   els.dayNet.textContent = signedAmount(totals.netCents);
   els.dayNet.className = totals.netCents > 0 ? 'day-net up'
@@ -181,6 +162,9 @@ function selectDay(key) {
   selected = key;
   els.expenseDay.value = key;
   view = { year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) };
+  // Picking a day is a tap somewhere else: any row's actions and fields close.
+  openRow = null;
+  editing = null;
   renderDay();
   renderWeekStrip();
   renderCalendar();
@@ -219,15 +203,19 @@ function renderCalendar() {
   els.calendar.append(cells);
 }
 
+/** The day's rows, grouped: money in first, then money out, each with its own subtotal. */
 function renderDayRows() {
   const rows = ledger.transactions.filter((transaction) => transaction.date === selected);
+  const incomes = ledger.incomes.filter((income) => incomeShare(income, selected) > 0);
+  const spreads = ledger.spreads.filter((spread) => expenseShare(spread, selected) > 0);
 
   // A panel stays open only on the day it was opened for.
   if (editing && !rows.some((row) => row.fingerprint === editing)) editing = null;
+  if (openRow && !rows.some((row) => row.fingerprint === openRow)) openRow = null;
 
   els.dayRows.textContent = '';
 
-  if (rows.length === 0) {
+  if (rows.length === 0 && incomes.length === 0 && spreads.length === 0) {
     const calm = document.createElement('p');
     calm.className = 'calm';
     calm.textContent = 'Nothing recorded on this day.';
@@ -235,23 +223,162 @@ function renderDayRows() {
     return;
   }
 
+  const totals = dayTotals(selected, ledger);
   const list = document.createDocumentFragment();
-  for (const row of rows) {
-    list.append(transactionElement(row));
-    if (editing === row.fingerprint) list.append(amountsEditor(row));
+
+  if (incomes.length > 0) {
+    list.append(dayGroup('In', totals.incomeCents, incomes.map(incomeElement)));
   }
+
+  if (rows.length > 0 || spreads.length > 0) {
+    const out = [];
+    for (const row of rows) {
+      out.push(transactionElement(row));
+      if (editing === row.fingerprint) out.push(amountsEditor(row));
+    }
+    out.push(...spreads.map(spreadElement));
+    list.append(dayGroup('Out', totals.expenseCents, out));
+  }
+
   els.dayRows.append(list);
+}
+
+/** A heading carrying the group's subtotal, over the rows it counts. */
+function dayGroup(label, subtotalCents, children) {
+  const group = document.createElement('div');
+  group.className = 'day-group';
+
+  const heading = document.createElement('h3');
+  heading.className = label === 'In' ? 'day-heading in' : 'day-heading';
+
+  const name = document.createElement('span');
+  name.textContent = label;
+
+  const sum = document.createElement('span');
+  sum.className = 'sum';
+  sum.textContent = formatAmount(subtotalCents, currency());
+
+  heading.append(name, sum);
+
+  const items = document.createElement('div');
+  items.className = 'day-items';
+  items.append(...children);
+
+  group.append(heading, items);
+  return group;
+}
+
+// A tap anywhere else puts the row back: the actions and their fields belong to
+// that one row, and leaving either showing made the day look as if it were still
+// being changed. Tapping the row itself is its own toggle.
+document.addEventListener('click', (event) => {
+  if (!openRow && !editing) return;
+  if (typeof event.target.closest !== 'function') return;
+  if (event.target.closest('.share-editor')) return;
+
+  const row = event.target.closest('.txn');
+  if (row && row.dataset.fingerprint === openRow) return;
+
+  openRow = null;
+  editing = null;
+  renderDayRows();
+});
+
+/** An income on this day: its slice, and the way in to change what it covers. */
+function incomeElement(income) {
+  const last = addDays(income.startsOn, income.coversDays - 1);
+
+  return entryElement({
+    className: 'txn row in',
+    label: income.label || 'Income',
+    meta: `${formatAmount(income.amountCents, currency())} from ${shortDay(income.startsOn)} to ${shortDay(last)}`,
+    mine: incomeShare(income, selected),
+    entry: income,
+    kind: 'income',
+  });
+}
+
+/** A spread expense on this day: its slice, and the way in to change what it covers. */
+function spreadElement(spread) {
+  const last = addDays(spread.startsOn, spread.coversDays - 1);
+
+  return entryElement({
+    className: 'txn row spread',
+    label: spread.label || 'Spread expense',
+    meta: `${formatAmount(spread.amountCents, currency())} from ${shortDay(spread.startsOn)} to ${shortDay(last)}`,
+    mine: expenseShare(spread, selected),
+    entry: spread,
+    kind: 'spread',
+  });
+}
+
+/** One income or spread expense, as the row that opens its own fields. */
+function entryElement({ className, label, meta: metaText, mine, entry, kind }) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = className;
+  row.setAttribute('aria-label', `Edit ${label}, ${formatAmount(mine, currency())} on this day`);
+
+  const main = document.createElement('div');
+  main.className = 'txn-main';
+
+  const name = document.createElement('div');
+  name.className = 'txn-name';
+  name.textContent = label;
+
+  const meta = document.createElement('div');
+  meta.className = 'txn-meta';
+  meta.textContent = metaText;
+
+  main.append(name, meta);
+
+  const amount = document.createElement('div');
+  amount.className = 'txn-amount';
+  amount.textContent = formatAmount(mine, currency());
+
+  row.append(main, amount);
+  row.addEventListener('click', () => { openEntry(entry, kind); });
+  return row;
 }
 
 /** One transaction: your part, the full charge when it was shared, and its actions. */
 function transactionElement(row) {
   const charged = Math.round(row.amountCents);
   const mine = shareOf(row);
+  // The actions stay with the amounts panel: hiding them while it is open left
+  // the row looking plain with its Charged/Your part inputs still on screen.
+  const open = openRow === row.fingerprint || editing === row.fingerprint;
   const read = row.dateSource === MANUAL_DATE_SOURCE ? 'added by hand'
     : row.dateSource ? `read “${row.dateSource}”` : 'no date read';
 
   const el = document.createElement('div');
   el.className = 'txn';
+  el.dataset.fingerprint = row.fingerprint;
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-expanded', String(open));
+  el.setAttribute(
+    'aria-label',
+    `${row.merchant || 'No merchant read'}, ${formatAmount(mine, row.currencyCode)}. `
+      + `${open ? 'Hide' : 'Show'} its actions`,
+  );
+
+  // The row itself is the way to Edit and Remove: on every row, all the time,
+  // they stood between the day and what it came to.
+  const reveal = () => {
+    openRow = open ? null : row.fingerprint;
+    renderDayRows();
+  };
+  el.addEventListener('click', (event) => {
+    if (event.target.closest('button')) return;
+    reveal();
+  });
+  el.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.target.closest('button')) return;
+    event.preventDefault();
+    reveal();
+  });
 
   const main = document.createElement('div');
   main.className = 'txn-main';
@@ -280,6 +407,7 @@ function transactionElement(row) {
   part.type = 'button';
   part.className = 'link-button part-button';
   part.textContent = 'Edit';
+  part.hidden = !open;
   part.setAttribute('aria-expanded', String(editing === row.fingerprint));
   part.setAttribute('aria-label', `Edit what was charged and your part of it, ${row.merchant || 'this transaction'}`);
   part.addEventListener('click', () => {
@@ -291,6 +419,7 @@ function transactionElement(row) {
   remove.type = 'button';
   remove.className = 'remove';
   remove.textContent = '×';
+  remove.hidden = !open;
   remove.setAttribute('aria-label', `Remove ${row.merchant}`);
   remove.addEventListener('click', () => {
     const before = snapshot(ledger);
@@ -400,6 +529,10 @@ function amountsEditor(row) {
       return;
     }
 
+    // Saving what was already there is not a change, and offering to undo it
+    // would be offering to undo nothing.
+    const changed = total !== Math.round(row.amountCents) || mine !== shareOf(row);
+
     const before = snapshot(ledger);
     ledger = setAmounts(ledger, row.fingerprint, total, mine);
     if (!commit()) {
@@ -407,7 +540,9 @@ function amountsEditor(row) {
       return;
     }
     editing = null;
-    offerUndo(before, 'Amounts changed');
+    openRow = null;
+    if (changed) offerUndo(before, 'Amounts changed');
+    // Everything, not just the rows: the day's number and the week change too.
     renderAll();
   });
 
@@ -417,6 +552,7 @@ function amountsEditor(row) {
   cancel.textContent = 'Cancel';
   cancel.addEventListener('click', () => {
     editing = null;
+    openRow = null;
     renderDayRows();
   });
 
@@ -427,114 +563,6 @@ function amountsEditor(row) {
   panel.append(summary, chargeRow, partRow, others, actions, note);
   update();
   return panel;
-}
-
-function renderIncomes() {
-  els.incomeList.textContent = '';
-
-  if (ledger.incomes.length === 0) {
-    const calm = document.createElement('li');
-    calm.className = 'calm';
-    calm.textContent = 'No income yet. Add the cheque you get, and the days it has to cover.';
-    els.incomeList.append(calm);
-    return;
-  }
-
-  const list = document.createDocumentFragment();
-  for (const income of ledger.incomes) {
-    const el = document.createElement('li');
-
-    const main = document.createElement('div');
-    main.className = 'income-main';
-
-    const name = document.createElement('div');
-    name.className = 'income-name';
-    name.textContent = income.label || 'Income';
-
-    const meta = document.createElement('div');
-    meta.className = 'income-meta';
-    const last = addDays(income.startsOn, income.coversDays - 1);
-    meta.textContent = `${formatAmount(income.amountCents, currency())} from ${shortDay(income.startsOn)} to ${shortDay(last)}`;
-
-    main.append(name, meta);
-
-    const share = document.createElement('div');
-    share.className = 'income-share';
-    share.textContent = `${formatAmount(incomeShare(income, income.startsOn), currency())}/day`;
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'remove';
-    remove.textContent = '×';
-    remove.setAttribute('aria-label', 'Remove this income');
-    remove.addEventListener('click', () => {
-      const before = snapshot(ledger);
-      ledger = removeIncome(ledger, income.id);
-      persist('Income removed.');
-      offerUndo(before, `Removed ${income.label || 'income'} · ${formatAmount(income.amountCents, currency())}`);
-      renderAll();
-    });
-
-    el.append(main, share, remove);
-    list.append(el);
-  }
-  els.incomeList.append(list);
-}
-
-/** The expenses that cover a run of days, with the slice each day carries. */
-function renderSpreads() {
-  els.spreadList.textContent = '';
-
-  if (ledger.spreads.length === 0) {
-    const calm = document.createElement('li');
-    calm.className = 'calm';
-    calm.textContent = 'Nothing spread yet. Rent entered once lands on every day it covers.';
-    els.spreadList.append(calm);
-    return;
-  }
-
-  const list = document.createDocumentFragment();
-  for (const spread of ledger.spreads) {
-    const el = document.createElement('li');
-
-    const main = document.createElement('div');
-    main.className = 'income-main';
-
-    const name = document.createElement('div');
-    name.className = 'income-name';
-    name.textContent = spread.label || 'Spread expense';
-
-    const meta = document.createElement('div');
-    meta.className = 'income-meta';
-    const last = addDays(spread.startsOn, spread.coversDays - 1);
-    meta.textContent = `${formatAmount(spread.amountCents, currency())} from ${shortDay(spread.startsOn)} to ${shortDay(last)}`;
-
-    main.append(name, meta);
-
-    const share = document.createElement('div');
-    share.className = 'income-share';
-    share.textContent = `${formatAmount(expenseShare(spread, spread.startsOn), currency())}/day`;
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'remove';
-    remove.textContent = '×';
-    remove.setAttribute('aria-label', 'Remove this spread expense');
-    remove.addEventListener('click', () => {
-      const before = snapshot(ledger);
-      ledger = removeSpread(ledger, spread.id);
-      persist('Spread expense removed.');
-      offerUndo(
-        before,
-        `Removed ${spread.label || 'a spread expense'} · ${formatAmount(spread.amountCents, currency())}`,
-      );
-      renderAll();
-    });
-
-    el.append(main, share, remove);
-    list.append(el);
-  }
-  els.spreadList.append(list);
 }
 
 els.weekPrev.addEventListener('click', () => { selectDay(addDays(selected, -7)); });
@@ -552,8 +580,18 @@ els.monthClose.addEventListener('click', () => { els.monthSheet.close(); });
  * ---------------------------------------------------------------------- */
 
 const ADD_LABELS = { expense: 'Add expense', income: 'Add income', spread: 'Spread it' };
+const EDIT_LABELS = { income: 'Save income', spread: 'Save spread expense' };
+
+// The income or spread expense the sheet was opened on, when it is an edit.
+let editingEntry = null;
 
 function renderAdd() {
+  els.addTitle.textContent = editingEntry
+    ? (editingEntry.kind === 'income' ? 'Edit income' : 'Edit spread expense')
+    : 'Add';
+  els.addSegmentsRow.hidden = Boolean(editingEntry);
+  els.addRemove.hidden = !editingEntry;
+
   for (const button of els.addSegments) {
     const active = button.dataset.add === addSegment;
     button.classList.toggle('is-active', active);
@@ -578,13 +616,20 @@ function renderSpreadMode() {
   els.spreadDays.required = spreading;
   els.spreadStart.required = spreading;
   els.expenseName.placeholder = spreading ? 'Rent' : 'Coffee';
+  // A screenshot is a list of card purchases; it has nothing to say to a spread.
+  els.pick.hidden = spreading;
 
+  if (editingEntry) {
+    els.addSave.textContent = EDIT_LABELS[editingEntry.kind];
+    return;
+  }
   els.addSave.textContent = addSegment === 'expense'
     ? (spreading ? ADD_LABELS.spread : ADD_LABELS.expense)
     : ADD_LABELS[addSegment];
 }
 
 function openAdd(segment) {
+  editingEntry = null;
   addSegment = segment;
   els.spreadToggle.checked = false;
   renderAdd();
@@ -598,7 +643,37 @@ function openAdd(segment) {
   focusSegment();
 }
 
+/** The sheet on an income or a spread expense, its own fields filled in. */
+function openEntry(entry, kind) {
+  editingEntry = { kind, id: entry.id };
+  addSegment = kind === 'income' ? 'income' : 'expense';
+
+  if (kind === 'income') {
+    els.incomeAmount.value = textFromCents(entry.amountCents);
+    els.incomeDays.value = String(entry.coversDays);
+    els.incomeStart.value = entry.startsOn;
+    els.incomeName.value = entry.label;
+  } else {
+    // A spread is entered in the expense fields, with its switch on.
+    els.spreadToggle.checked = true;
+    els.expenseAmount.value = textFromCents(entry.amountCents);
+    els.spreadDays.value = String(entry.coversDays);
+    els.spreadStart.value = entry.startsOn;
+    els.expenseName.value = entry.label;
+    // The days are the entry's own, not a fresh period.
+    spreadPeriod = '';
+    renderPuck();
+  }
+
+  renderAdd();
+  setExpenseStatus('', '');
+  setIncomeStatus('');
+  if (!els.addSheet.open) els.addSheet.showModal();
+  focusSegment();
+}
+
 function closeAdd() {
+  editingEntry = null;
   if (els.addSheet.open) els.addSheet.close();
 }
 
@@ -607,6 +682,37 @@ function focusSegment() {
   const field = addSegment === 'income' ? els.incomeAmount : els.expenseAmount;
   field.focus();
 }
+
+els.addRemove.addEventListener('click', () => {
+  if (!editingEntry) return;
+
+  const { kind, id } = editingEntry;
+  const found = kind === 'income'
+    ? ledger.incomes.find((income) => income.id === id)
+    : ledger.spreads.find((spread) => spread.id === id);
+  if (!found) return;
+
+  const before = snapshot(ledger);
+  ledger = kind === 'income' ? removeIncome(ledger, id) : removeSpread(ledger, id);
+  if (!commit()) {
+    // Keep it on screen, and say why it is still there.
+    ledger = before;
+    if (kind === 'income') {
+      setIncomeStatus('This browser would not save. Nothing is being kept on this device.', 'error');
+    } else {
+      setExpenseStatus('This browser would not save. Nothing is being kept on this device.', 'error');
+    }
+    return;
+  }
+
+  closeAdd();
+  renderAll();
+  offerUndo(
+    before,
+    `Removed ${found.label || (kind === 'income' ? 'income' : 'a spread expense')}`
+      + ` · ${formatAmount(found.amountCents, currency())}`,
+  );
+});
 
 for (const button of els.addSegments) {
   button.addEventListener('click', () => { openAdd(button.dataset.add); });
@@ -653,30 +759,37 @@ els.incomeForm.addEventListener('submit', (event) => {
     setIncomeStatus('Pick the day the money arrives.', 'error');
     return;
   }
+  if (!Number.isFinite(coversDays) || coversDays < 1) {
+    setIncomeStatus('Enter the days it covers, at least 1.', 'error');
+    return;
+  }
 
-  const result = addIncome(ledger, {
-    amountCents,
-    startsOn,
-    coversDays: Number.isFinite(coversDays) && coversDays > 0 ? coversDays : 1,
-    label: els.incomeName.value,
-  });
-  ledger = result.ledger;
-  const saved = commit();
+  const before = snapshot(ledger);
+  const wasEditing = Boolean(editingEntry);
+  const input = { amountCents, startsOn, coversDays, label: els.incomeName.value };
 
-  selected = startsOn;
-  view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
-  renderAll();
+  ledger = wasEditing
+    ? updateIncome(ledger, editingEntry.id, input)
+    : addIncome(ledger, input).ledger;
 
-  els.incomeForm.reset();
-  els.incomeStart.value = todayKey();
-  els.incomeDays.value = '14';
-
-  if (!saved) {
+  if (!commit()) {
+    ledger = before;
     setIncomeStatus('This browser would not save the income. Nothing is being kept on this device.', 'error');
     return;
   }
-  setIncomeStatus(`${formatAmount(amountCents, currency())} over ${result.income.coversDays} days.`, 'done');
+
+  // An edit leaves the day where it is; a new cheque moves to the day it starts.
+  if (!wasEditing) {
+    selected = startsOn;
+    view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
+  }
+  els.incomeForm.reset();
+  els.incomeStart.value = todayKey();
+  els.incomeDays.value = '14';
   closeAdd();
+  renderAll();
+
+  if (wasEditing) offerUndo(before, 'Income changed');
 });
 
 /* ---------------------------------------------------------------------- *
@@ -765,6 +878,7 @@ els.expenseForm.addEventListener('submit', (event) => {
     return;
   }
 
+  const before = snapshot(ledger);
   const result = addManualTransaction(ledger, {
     amountCents,
     date,
@@ -772,22 +886,18 @@ els.expenseForm.addEventListener('submit', (event) => {
     currencyCode: 'CAD',
   });
   ledger = result.ledger;
-  const saved = commit();
 
-  selected = date;
-  view = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
-  renderAll();
-  resetExpenseForm(date);
-
-  if (!saved) {
+  if (!commit()) {
+    ledger = before;
     setExpenseStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
     return;
   }
-  setExpenseStatus(
-    `${result.transaction.merchant} · ${formatAmount(amountCents, 'CAD')} on ${shortDay(date)}.`,
-    'done',
-  );
+
+  selected = date;
+  view = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
+  resetExpenseForm(date);
   closeAdd();
+  renderAll();
 });
 
 /** The same panel, saved as an expense that covers a span of days. */
@@ -799,27 +909,35 @@ function saveSpreadExpense(amountCents) {
     setExpenseStatus('Pick the first day it covers.', 'error');
     return;
   }
+  if (!Number.isFinite(coversDays) || coversDays < 1) {
+    setExpenseStatus('Enter the days it covers, at least 1.', 'error');
+    return;
+  }
 
-  const result = addSpread(ledger, {
-    amountCents,
-    startsOn,
-    coversDays: Number.isFinite(coversDays) && coversDays > 0 ? coversDays : 1,
-    label: els.expenseName.value,
-  });
-  ledger = result.ledger;
-  const saved = commit();
+  const before = snapshot(ledger);
+  const wasEditing = Boolean(editingEntry);
+  const input = { amountCents, startsOn, coversDays, label: els.expenseName.value };
 
-  selected = startsOn;
-  view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
-  renderAll();
-  resetExpenseForm(startsOn);
+  ledger = wasEditing
+    ? updateSpread(ledger, editingEntry.id, input)
+    : addSpread(ledger, input).ledger;
 
-  if (!saved) {
+  if (!commit()) {
+    ledger = before;
     setExpenseStatus('This browser would not save the expense. Nothing is being kept on this device.', 'error');
     return;
   }
-  setExpenseStatus(`${formatAmount(amountCents, currency())} over ${result.spread.coversDays} days.`, 'done');
+
+  // An edit leaves the day where it is; a new expense moves to the day it starts.
+  if (!wasEditing) {
+    selected = startsOn;
+    view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
+  }
+  resetExpenseForm(startsOn);
   closeAdd();
+  renderAll();
+
+  if (wasEditing) offerUndo(before, 'Spread expense changed');
 }
 
 /* ---------------------------------------------------------------------- *
@@ -1056,6 +1174,10 @@ els.copy.addEventListener('click', async () => {
 // One step back, held in memory only: the ledger as it stood before the last
 // removal or amount change. A reload ends it, and a second change replaces it.
 let undo = null;
+let undoTimer = 0;
+
+// Long enough to notice and reach, short enough that it never becomes furniture.
+const UNDO_VISIBLE_MS = 8000;
 
 function snapshot(current) {
   return JSON.parse(JSON.stringify(current));
@@ -1067,6 +1189,15 @@ function offerUndo(before, message) {
   // It sits in the day's card, so removing an income further down still brings
   // it into view rather than leaving it unseen above.
   els.undo.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+
+  window.clearTimeout(undoTimer);
+  undoTimer = window.setTimeout(dismissUndo, UNDO_VISIBLE_MS);
+}
+
+function dismissUndo() {
+  window.clearTimeout(undoTimer);
+  undo = null;
+  renderUndo();
 }
 
 function renderUndo() {
@@ -1082,119 +1213,29 @@ els.undoButton.addEventListener('click', () => {
   const restored = undo.ledger;
   ledger = restored;
   editing = null;
+  openRow = null;
   const saved = commit();
-  undo = saved
-    ? null
-    : { ledger: null, message: 'This browser would not save the undo. Nothing is being kept on this device.' };
-  renderUndo();
+  if (saved) {
+    dismissUndo();
+  } else {
+    window.clearTimeout(undoTimer);
+    undo = { ledger: null, message: 'This browser would not save the undo. Nothing is being kept on this device.' };
+    renderUndo();
+  }
   renderAll();
 });
 
-els.undoDismiss.addEventListener('click', () => {
-  undo = null;
-  renderUndo();
-});
+els.undoDismiss.addEventListener('click', () => { dismissUndo(); });
 
 /* ---------------------------------------------------------------------- *
- * Backup
+ * The vault's automatic copy
  * ---------------------------------------------------------------------- */
 
-function setBackupStatus(text, tone) {
-  els.backupStatus.textContent = text;
-  if (tone) els.backupStatus.dataset.tone = tone;
-  else delete els.backupStatus.dataset.tone;
-}
-
-/** "Restored 5 transactions, 1 income and 2 spread expenses, 3 already here." */
-function restoredMessage(result) {
-  const skipped = result.skippedTransactions + result.skippedIncomes + result.skippedSpreads;
-  const incomes = `${result.addedIncomes} income${result.addedIncomes === 1 ? '' : 's'}`;
-  const spreads = `${result.addedSpreads} spread expense${result.addedSpreads === 1 ? '' : 's'}`;
-  return `Restored ${result.addedTransactions} transaction${result.addedTransactions === 1 ? '' : 's'}, `
-    + `${incomes} and ${spreads}`
-    + `${skipped ? `, ${skipped} already here` : ''}.`;
-}
-
-const canCopy = Boolean(navigator.clipboard && navigator.clipboard.writeText);
-if (!canCopy) {
-  els.copyTransactions.disabled = true;
-  els.copyDays.disabled = true;
-}
-
-async function copyForSheet(text, done) {
-  try {
-    await navigator.clipboard.writeText(text);
-    setBackupStatus(done, 'done');
-  } catch (error) {
-    setBackupStatus('Could not copy to the clipboard.', 'error');
-  }
-}
-
-els.copyTransactions.addEventListener('click', () => {
-  const count = ledger.transactions.length;
-  if (count === 0) {
-    setBackupStatus('No transactions to copy yet.', '');
-    return;
-  }
-  copyForSheet(
-    transactionsToTsv(ledger.transactions),
-    `Copied ${count} transaction${count === 1 ? '' : 's'} — paste into a sheet.`,
-  );
-});
-
-els.copyDays.addEventListener('click', () => {
-  if (ledger.transactions.length === 0 && ledger.incomes.length === 0) {
-    setBackupStatus('Nothing to copy yet.', '');
-    return;
-  }
-  copyForSheet(dailyTotalsToTsv(ledger), 'Copied the daily totals — paste into a sheet.');
-});
-
-els.saveBackup.addEventListener('click', () => {
-  const blob = new Blob([backupToText(ledger, new Date())], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `sumday-backup-${todayKey()}.json`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-
-  setBackupStatus('Saved. Keep it somewhere other than this phone.', 'done');
-});
-
-els.restoreFile.addEventListener('change', async () => {
-  const file = els.restoreFile.files && els.restoreFile.files[0];
-  els.restoreFile.value = '';
-  if (!file) return;
-
-  try {
-    const incoming = readBackup(await file.text());
-    const result = mergeBackup(ledger, incoming);
-    ledger = result.ledger;
-
-    if (!commit()) {
-      setBackupStatus('This browser would not save the restore. Nothing is being kept on this device.', 'error');
-      return;
-    }
-    renderAll();
-
-    setBackupStatus(restoredMessage(result), 'done');
-  } catch (error) {
-    setBackupStatus(error && error.message ? error.message : 'Could not read that file.', 'error');
-  }
-});
-
-/* ---------------------------------------------------------------------- *
- * Vault
- * ---------------------------------------------------------------------- */
-
+// Kept here rather than with the buttons: this is the copy that happens on its
+// own after a change, while the buttons that also save live on the Data page.
 const VAULT_PUSH_DELAY = 2000;
 
 let vault = loadVault();
-let vaultFormOpen = false;
 let vaultTimer = 0;
 let vaultBusy = false;
 let vaultAgain = false;
@@ -1209,20 +1250,6 @@ function commit() {
   return saved;
 }
 
-function setVaultStatus(text, tone) {
-  els.vaultStatus.textContent = text;
-  if (tone) els.vaultStatus.dataset.tone = tone;
-  else delete els.vaultStatus.dataset.tone;
-}
-
-function renderVault() {
-  const connected = Boolean(vault);
-  els.vaultConnected.hidden = !connected || vaultFormOpen;
-  els.vaultSetup.hidden = connected && !vaultFormOpen;
-  els.vaultSetup.textContent = vaultFormOpen ? 'Cancel' : 'Set up the vault';
-  els.vaultForm.hidden = !vaultFormOpen;
-}
-
 /** Save a couple of seconds after the last change, so a burst is one write. */
 function scheduleVaultPush() {
   if (!vault) return;
@@ -1230,6 +1257,11 @@ function scheduleVaultPush() {
   vaultTimer = window.setTimeout(() => { pushVault(); }, VAULT_PUSH_DELAY);
 }
 
+/**
+ * Copy the ledger to the vault after a change. Nothing here says what happened:
+ * the card that does lives on the Data page, so the outcome is kept in the
+ * vault's own settings for that page to show when it is opened.
+ */
 async function pushVault() {
   window.clearTimeout(vaultTimer);
   if (!vault) return;
@@ -1239,22 +1271,17 @@ async function pushVault() {
   }
 
   // An empty phone must never overwrite a vault that holds a ledger.
-  if (isLedgerEmpty() && vault.lastSavedAt) {
-    setVaultStatus('This phone has no ledger, but the vault holds one. Tap Restore to bring it back.', 'error');
-    return;
-  }
+  if (isLedgerEmpty(ledger) && vault.lastSavedAt) return;
 
   vaultBusy = true;
-  setVaultStatus('Saving to the vault…', '');
   try {
     const backup = JSON.parse(backupToText(ledger, new Date()));
     const result = await vaultWrite(vault, backup);
-    vault = { ...vault, lastSavedAt: result.savedAt };
-    saveVault(vault);
-    setVaultStatus(`Saved to the vault · ${timeAgo(result.savedAt)}`, 'done');
+    vault = { ...vault, lastSavedAt: result.savedAt, lastError: '' };
   } catch (error) {
-    setVaultStatus(`${messageOf(error)} Your numbers are still on this phone.`, 'error');
+    vault = { ...vault, lastError: messageOf(error) };
   } finally {
+    saveVault(vault);
     vaultBusy = false;
     if (vaultAgain) {
       vaultAgain = false;
@@ -1262,109 +1289,6 @@ async function pushVault() {
     }
   }
 }
-
-function isLedgerEmpty() {
-  return ledger.transactions.length === 0
-    && ledger.incomes.length === 0
-    && ledger.spreads.length === 0;
-}
-
-async function restoreFromVault() {
-  if (!vault) return;
-  setVaultStatus('Reading the vault…', '');
-  try {
-    const found = await vaultRead(vault);
-    if (!found.exists || !found.text.trim()) {
-      setVaultStatus('The vault has no ledger in it yet.', '');
-      return;
-    }
-
-    const result = mergeBackup(ledger, readBackup(found.text));
-    ledger = result.ledger;
-    if (!commit()) {
-      setVaultStatus('This browser would not save the restore. Nothing is being kept on this device.', 'error');
-      return;
-    }
-    renderAll();
-
-    setVaultStatus(restoredMessage(result), 'done');
-  } catch (error) {
-    setVaultStatus(messageOf(error), 'error');
-  }
-}
-
-els.vaultSetup.addEventListener('click', () => {
-  vaultFormOpen = !vaultFormOpen;
-  renderVault();
-  if (vaultFormOpen) {
-    if (vault) els.vaultRepository.value = `${vault.owner}/${vault.repo}`;
-    els.vaultToken.focus();
-  } else {
-    setVaultStatus('', '');
-  }
-});
-
-els.vaultNewToken.addEventListener('click', () => {
-  vaultFormOpen = true;
-  els.vaultRepository.value = vault ? `${vault.owner}/${vault.repo}` : '';
-  els.vaultToken.value = '';
-  renderVault();
-  els.vaultToken.focus();
-  setVaultStatus('Paste a new token. The copy in the repository is not touched.', '');
-});
-
-els.vaultForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-
-  let settings;
-  try {
-    settings = vaultSettings({ token: els.vaultToken.value, repository: els.vaultRepository.value });
-  } catch (error) {
-    setVaultStatus(messageOf(error), 'error');
-    return;
-  }
-
-  setVaultStatus('Checking the vault…', '');
-  try {
-    const found = await vaultRead(settings);
-    if (!saveVault(settings)) {
-      setVaultStatus('This browser would not keep the token. Nothing is being kept on this device.', 'error');
-      return;
-    }
-
-    // A new token for the same repository keeps what we know about the last
-    // save, so an empty phone still cannot overwrite a vault that holds one.
-    const samePlace = Boolean(vault) && vault.owner === settings.owner && vault.repo === settings.repo;
-    vault = { ...settings, lastSavedAt: samePlace ? vault.lastSavedAt : '' };
-    vaultFormOpen = false;
-    els.vaultToken.value = '';
-    renderVault();
-
-    if (found.exists) {
-      setVaultStatus(
-        'Vault connected. It already holds a ledger — tap Restore to bring it here; otherwise this phone’s ledger replaces it on the next change.',
-        'done',
-      );
-    } else {
-      setVaultStatus('Vault connected. Your ledger is saved a moment after every change.', 'done');
-    }
-    scheduleVaultPush();
-  } catch (error) {
-    setVaultStatus(messageOf(error), 'error');
-  }
-});
-
-els.vaultSaveNow.addEventListener('click', () => { pushVault(); });
-
-els.vaultRestore.addEventListener('click', () => { restoreFromVault(); });
-
-els.vaultForget.addEventListener('click', () => {
-  forgetVault();
-  vault = null;
-  vaultFormOpen = false;
-  renderVault();
-  setVaultStatus('Forgotten on this phone. The copy on GitHub is untouched.', '');
-});
 
 /* ---------------------------------------------------------------------- *
  * Formatting
@@ -1446,20 +1370,6 @@ function messageOf(error) {
   return error && error.message ? error.message : String(error);
 }
 
-/** "just now", "12 minutes ago", "2 hours ago", or the day it happened. */
-function timeAgo(iso) {
-  const then = new Date(iso);
-  if (Number.isNaN(then.getTime())) return 'a moment ago';
-
-  const seconds = Math.max(0, Math.round((Date.now() - then.getTime()) / 1000));
-  if (seconds < 60) return 'just now';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
-  return shortDay(dayKey(then));
-}
-
 /* ---------------------------------------------------------------------- *
  * Offline
  * ---------------------------------------------------------------------- */
@@ -1485,10 +1395,8 @@ if ('serviceWorker' in navigator) {
  * ---------------------------------------------------------------------- */
 
 renderAll();
-renderVault();
 
 if (vault) {
-  if (vault.lastSavedAt) setVaultStatus(`Last saved to the vault · ${timeAgo(vault.lastSavedAt)}`, '');
   // Anything changed while offline still gets out; an empty phone says so
   // instead of overwriting the vault.
   scheduleVaultPush();
