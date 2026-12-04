@@ -137,6 +137,7 @@
   import { addManualTransaction, setAmounts, addIncome, updateIncome, addSpread, updateSpread, removeSpread } from './storage.js';
   import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
   import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
+  import { sampleField } from './field.js';
   import {
     REFERENCE_DATE,
     WALLET_LINES,
@@ -497,6 +498,61 @@
     return JSON.parse(round).transactions[0].merchant === 'Café Olé'
       ? true
       : 'the merchant name came back wrong';
+  });
+
+  /* ---- the field: the colours a wallpaper photo gives the day look ---- */
+
+  const FIELD_HEX = /^#[0-9a-f]{6}$/i;
+
+  /** A picture of flat colours, in the shape getImageData hands over. */
+  function fieldPixels(colours, count = 32) {
+    const pixels = new Uint8ClampedArray(colours.length * count * 4);
+    let at = 0;
+    for (const [r, g, b] of colours) {
+      for (let i = 0; i < count; i += 1) {
+        pixels[at] = r;
+        pixels[at + 1] = g;
+        pixels[at + 2] = b;
+        pixels[at + 3] = 255;
+        at += 4;
+      }
+    }
+    return pixels;
+  }
+
+  /** Rough perceived lightness: enough to ask "can black ink sit on this?". */
+  function fieldLightness(hex) {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  check('a wallpaper becomes four colours light enough to read on', () => {
+    const field = sampleField(fieldPixels([[12, 12, 40]]));
+    if (!field) return 'no field came back';
+
+    const colours = [field.base, field.a, field.b, field.c];
+    const malformed = colours.filter((colour) => !FIELD_HEX.test(colour));
+    if (malformed.length) return `not hex: ${malformed.join(', ')}`;
+
+    const dark = colours.filter((colour) => fieldLightness(colour) <= 0.82);
+    return dark.length === 0 ? true : `too dark for ink: ${dark.join(', ')}`;
+  });
+
+  check('two colours in the picture are two tints in the field', () => {
+    const field = sampleField(fieldPixels([[30, 80, 200], [200, 120, 30]]));
+    if (!field) return 'no field came back';
+    return field.a !== field.b ? true : `both tints came back as ${field.a}`;
+  });
+
+  check('a white picture stays grey instead of inventing a hue', () => {
+    const field = sampleField(fieldPixels([[255, 255, 255]]));
+    if (!field) return 'no field came back';
+
+    const tinted = [field.a, field.b, field.c].filter((colour) => {
+      const channels = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+      return Math.max(...channels) - Math.min(...channels) > 12;
+    });
+    return tinted.length === 0 ? true : `tinted: ${tinted.join(', ')}`;
   });
 
   const list = document.getElementById('checks');

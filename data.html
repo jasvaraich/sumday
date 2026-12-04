@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SumDay — Data</title>
 <meta name="description" content="SumDay — a copy of the ledger out of the phone, and back in.">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7F4ED">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBFAF6">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171614">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SumDay">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=18">
+<link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body>
 <div class="sheet">
@@ -68,6 +68,20 @@
     <p class="footnote">The token stays on this phone and never goes into a backup file. It needs Contents: read and write on that one repository.</p>
   </section>
 
+  <section class="card">
+    <h2 class="label">Look</h2>
+    <p class="hint">By day the panels are glass, and glass shows the field under it. Your own wallpaper can be that field: pick the picture once, and the app takes the few colours in it.</p>
+
+    <div class="field-swatches" id="field-swatches" hidden aria-hidden="true"></div>
+
+    <label class="block-button" for="field-file" id="field-pick">Choose a wallpaper photo</label>
+    <input type="file" id="field-file" accept="image/*" class="sr-only">
+    <button type="button" class="block-button" id="field-clear" hidden>Back to SumDay’s own colours</button>
+
+    <p class="status" id="field-status" role="status" aria-live="polite"></p>
+    <p class="footnote">The colours are read on this phone and kept on this phone. The picture is never uploaded, and the field is not in a backup file.</p>
+  </section>
+
   <p class="footnote" id="storage-note">This browser keeps the ledger for SumDay on this phone.</p>
 
   <footer class="foot">
@@ -75,6 +89,6 @@
   </footer>
 </div>
 
-<script type="module" src="data.js?v=5"></script>
+<script type="module" src="data.js?v=6"></script>
 </body>
 </html>

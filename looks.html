@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SumDay — Looks</title>
+<meta name="description" content="SumDay — one day, eight ways: what its design could look like.">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBFAF6">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171614">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SumDay">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css?v=21">
+<link rel="stylesheet" href="looks.css?v=6">
+</head>
+<body>
+<div class="sheet">
+  <header class="head">
+    <h1>Looks</h1>
+    <p class="tagline">One day, eight ways</p>
+  </header>
+
+  <section class="card">
+    <h2 class="label">What this is</h2>
+    <p class="hint">The screen from <code>index.html</code>, drawn eight times with nothing changed but the tokens in styles.css's <code>:root</code> block. Each frame re-declares those tokens on itself, and each adds only the few component rules a token cannot carry. Scroll sideways to compare.</p>
+    <p class="footnote">The buttons here do nothing, and no file of the app's is spent on this: styles.css is untouched. This page is not part of the app, and the worker does not keep a copy of it. Delete looks.html and looks.css once a look has been picked.</p>
+  </section>
+</div>
+
+<main class="looks-row" id="looks-row"></main>
+
+<template id="screen">
+  <div class="sheet">
+    <header class="head">
+      <h1>SumDay</h1>
+      <p class="tagline">One number per day</p>
+    </header>
+
+    <section class="card">
+      <div class="label-row">
+        <h2 class="label">Day</h2>
+        <span class="label">Today</span>
+      </div>
+      <p class="day-net up">+$92.40</p>
+      <dl class="day-breakdown">
+        <div class="in"><dt>In</dt><dd>$1,400.00</dd></div>
+        <div class="out"><dt>Out</dt><dd>$1,307.60</dd></div>
+      </dl>
+    </section>
+
+    <div class="capture">
+      <button type="button" class="capture-button capture-primary">Expense</button>
+      <button type="button" class="capture-button">Income</button>
+    </div>
+
+    <section class="card">
+      <div class="label-row">
+        <h2 class="label">Week</h2>
+        <div class="week-tools">
+          <button type="button" class="nav" aria-label="Previous week">‹</button>
+          <button type="button" class="nav" aria-label="Next week">›</button>
+          <button type="button" class="link-button">Month</button>
+        </div>
+      </div>
+      <div class="weekdays" aria-hidden="true">
+        <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+      </div>
+      <div class="calendar week">
+        <button type="button" class="cal-cell"><span class="num">2</span></button>
+        <button type="button" class="cal-cell up"><span class="num">3</span><span class="net">+12</span></button>
+        <button type="button" class="cal-cell today down"><span class="num">4</span><span class="net">−38</span></button>
+        <button type="button" class="cal-cell selected up"><span class="num">5</span><span class="net">+92</span></button>
+        <button type="button" class="cal-cell"><span class="num">6</span></button>
+        <button type="button" class="cal-cell down"><span class="num">7</span><span class="net">−7</span></button>
+        <button type="button" class="cal-cell up"><span class="num">8</span><span class="net">+4</span></button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="label">That day</h2>
+      <div class="day-group">
+        <h3 class="day-heading in">In<span class="sum">$1,400.00</span></h3>
+        <div class="day-items">
+          <button type="button" class="txn row in">
+            <div class="txn-main">
+              <div class="txn-name">Pay</div>
+              <div class="txn-meta">$1,400.00 from 5 Nov to 18 Nov</div>
+            </div>
+            <div class="txn-amount">$1,400.00</div>
+          </button>
+        </div>
+      </div>
+      <div class="day-group">
+        <h3 class="day-heading">Out<span class="sum">$1,307.60</span></h3>
+        <div class="day-items">
+          <div class="txn" role="button" tabindex="0" aria-expanded="false">
+            <div class="txn-main">
+              <div class="txn-name">Rent</div>
+              <div class="txn-meta">of $1,240.00 charged · <span class="txn-source">added by hand</span></div>
+            </div>
+            <div class="txn-amount">$41.33</div>
+          </div>
+          <div class="txn" role="button" tabindex="0" aria-expanded="true">
+            <div class="txn-main">
+              <div class="txn-name">Corner Shop</div>
+              <div class="txn-meta">of $60.00 charged · <span class="txn-source">read “Sunday”</span></div>
+            </div>
+            <div class="txn-amount">$60.00</div>
+            <button type="button" class="link-button part-button" aria-expanded="true">Edit</button>
+            <button type="button" class="remove" aria-label="Remove Corner Shop">×</button>
+          </div>
+          <div class="share-editor">
+            <p class="share-summary">Change what was charged, or your part of it. A part of 0 means you paid for someone else entirely.</p>
+            <div class="share-row">
+              <span class="field-caption">Charged</span>
+              <input class="share-input" type="text" value="60.00" aria-label="What was charged">
+            </div>
+            <div class="share-row">
+              <span class="field-caption">Your part</span>
+              <input class="share-input" type="text" value="60.00" aria-label="Your part">
+              <button type="button" class="share-chip">Half</button>
+              <button type="button" class="share-chip">Whole</button>
+            </div>
+            <p class="share-note"></p>
+            <div class="share-row">
+              <button type="button" class="save-share">Save</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="undo">
+        <span class="undo-text">Removed Corner Shop · $60.00</span>
+        <button type="button" class="undo-button">Undo</button>
+        <button type="button" class="undo-close" aria-label="Dismiss">×</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="label">Add an expense</h2>
+      <div class="segments">
+        <button type="button" class="segment is-active">Expense</button>
+        <button type="button" class="segment">Income</button>
+      </div>
+      <div class="expense-form">
+        <label class="switch">
+          <input class="switch-input" type="checkbox" checked>
+          <span class="switch-text">Spread over days</span>
+        </label>
+        <div class="field">
+          <label>Amount</label>
+          <input type="text" value="1240.00" readonly>
+        </div>
+        <div class="field">
+          <label>Covers, days</label>
+          <input type="text" value="30" readonly>
+        </div>
+        <div class="field wide">
+          <label>What</label>
+          <input type="text" value="Rent" readonly>
+        </div>
+        <button type="button" class="block-button">Add expense</button>
+      </div>
+    </section>
+  </div>
+</template>
+
+<script>
+  // The eight looks, in the order they read: the app as it ships, then the Apple
+  // surfaces it could borrow. Everything is in looks.css, keyed by these ids.
+  const looks = [
+    { id: 'now', name: 'Now', note: 'As it ships: warm paper, amber accents, rounded numerals.' },
+    { id: 'card', name: 'Card', note: 'Apple Card: white tiles, shadow instead of a border, spending prints in black, one black button.' },
+    { id: 'glass', name: 'Glass, on a wallpaper', note: 'iOS 26: colourless glass over a grained, tinted field (scenery, not part of the look), a lit rim, capsule controls, sentence-case labels.' },
+    { id: 'glass', field: 'paper', name: 'Glass, as shipped', note: 'The same glass over SumDay\u2019s own flat paper: no blooms, no grain. What the app would actually look like.' },
+    { id: 'wallet', name: 'Wallet', note: 'Wallet: a black field, every section a pass in a stack, and the day itself a pass coloured by its sign.' },
+    { id: 'health', name: 'Health', note: 'Health: tiles with no border, In and Out as colour pills, blue selection, heavier rounded digits.' },
+    { id: 'watch', name: 'Watch', note: 'watchOS: no fills at all, hairlines, 64px thin digits, outlined capsules, one lime.' },
+    { id: 'night', name: 'Night', note: 'Stocks on OLED: true black, charcoal tiles with a hairline, system red and green, flat.' },
+  ];
+
+  const row = document.getElementById('looks-row');
+  const screen = document.getElementById('screen');
+
+  for (const look of looks) {
+    const article = document.createElement('article');
+    article.className = 'look';
+
+    const caption = document.createElement('div');
+    caption.className = 'look-cap';
+    const name = document.createElement('h2');
+    name.textContent = look.name;
+    const note = document.createElement('p');
+    note.textContent = look.note;
+    caption.append(name, note);
+
+    const frame = document.createElement('div');
+    frame.className = 'frame';
+    frame.dataset.theme = look.id;
+    if (look.field) frame.dataset.field = look.field;
+    frame.append(screen.content.cloneNode(true));
+
+    article.append(caption, frame);
+    row.append(article);
+  }
+</script>
+</body>
+</html>

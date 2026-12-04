@@ -1,78 +1,213 @@
-/* The warm paper palette, and the same palette for a dark room: the greys,
-   the amber and the two money colours are picked again for contrast on dark,
-   so nothing is merely inverted. */
+/* Two looks, one file. By day the surfaces are glass over a field of colour; by
+   night they are the passes of a wallet on a black field. Colour alone cannot
+   carry that difference — a hairline where the day has a shadow, a stack where
+   the day has a single card — so the tokens below describe what a surface is
+   made of, and the two blocks give every one of them a different answer. */
 :root {
   /* Native parts — the date picker, the number pad's fields, scrollbars — take
      their colours from this. */
   color-scheme: light;
-  --paper: #F7F4ED;
-  --card: #FFFDF9;
-  --border: #E7E1D4;
-  --ink: #15201C;
-  --ink-2: #6C7973;
-  --ink-3: #8A958F;
-  --ink-4: #A8B1AC;
-  --faint: #B9C0BC;
-  --rule: #F1ECE1;
-  --track: #EFEADF;
-  --out: #B4482F;
-  --in: #1F7A4D;
-  --amber: #D98E1F;
-  --amber-soft: #FBEED6;
-  --amber-line: #F1DDB6;
-  --amber-press: #F6E3C2;
-  /* The one filled button on a screen: ink on paper, by day; amber instead of a
-     white slab at night, so it stays the loudest thing without glaring. */
-  --primary: #15201C;
-  --primary-ink: #FFFDF9;
-  --primary-press: #0C1310;
+
+  /* The accent. It was amber when this was a paper app; the name stayed behind
+     when the glass arrived, which is cheaper than renaming it everywhere. */
+  --amber: #0A7CFF;
+  --amber-soft: rgba(10, 124, 255, 0.12);
+  --amber-line: rgba(10, 124, 255, 0.3);
+  --amber-press: rgba(10, 124, 255, 0.2);
+
+  /* The field the glass sits over: four colours, from a wallpaper photo the
+     Data page sampled, or these when nobody has picked one. */
+  --field-base: #FBFAF6;
+  --field-a: #DEE8F6;
+  --field-b: #F1E4D8;
+  --field-c: #E4EDE0;
+
+  /* The wash itself, built from those four. It is a token and not a rule on
+     `html`, because a rule written here would lose to the one further down the
+     file and the night would keep a day's sky behind it. */
+  --wash:
+    radial-gradient(58% 38% at 8% 0%, var(--field-a) 0%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(52% 34% at 96% 10%, var(--field-b) 0%, rgba(255, 255, 255, 0) 100%),
+    radial-gradient(70% 44% at 44% 104%, var(--field-c) 0%, rgba(255, 255, 255, 0) 100%);
+
+  --paper: var(--field-base);
+  --card: rgba(255, 255, 255, 0.62);
+  --border: rgba(15, 22, 32, 0.09);
+  --ink: #0F1620;
+  --ink-2: rgba(15, 22, 32, 0.62);
+  --ink-3: rgba(15, 22, 32, 0.46);
+  --ink-4: rgba(15, 22, 32, 0.34);
+  --faint: rgba(15, 22, 32, 0.24);
+  --rule: rgba(15, 22, 32, 0.08);
+  --track: rgba(15, 22, 32, 0.14);
+  --out: #C0362C;
+  --in: #18794A;
+
+  /* A fill for what sits on a card rather than on the page: an input, a chip.
+     By day there is no difference; at night the two are a step apart. */
+  --input-fill: rgba(255, 255, 255, 0.62);
+  --switch-on: #0A7CFF;
+
+  /* The one filled button on a screen: a capsule of tint with the light running
+     over its top. */
+  --primary: #0A7CFF;
+  --primary-fill: linear-gradient(180deg, #3E9BFF 0%, #0A7CFF 52%, #0068E0 100%);
+  --primary-glow: 0 12px 24px -12px rgba(10, 124, 255, 0.7);
+  --primary-ink: #FFFFFF;
+  --primary-press: #0064D8;
+
+  /* What a panel is made of. */
+  --card-fill: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.56) 100%);
+  --card-ring: rgba(255, 255, 255, 0.9);
+  --card-shadow: 0 1px 1px rgba(16, 24, 40, 0.05), 0 18px 34px -18px rgba(16, 24, 40, 0.26);
+  --card-blur: blur(28px) saturate(190%);
+  --card-radius: 26px;
+
+  /* The cards standing behind this one, in a stack. They stop at its top edge,
+     so nothing shows through the glass. */
+  --stack-lift: 14px;
+  --stack-1: #E6E4DF;
+  --stack-2: #F1EFEB;
+
+  /* A smaller control: the same material, without a blur of its own. */
+  --control-ring: inset 0 0 0 0.5px rgba(255, 255, 255, 0.85);
+  --control-shadow: 0 10px 20px -12px rgba(16, 24, 40, 0.32);
+
+  /* A chosen day: tinted glass by day, a white pill at night. */
+  --sel-fill: rgba(10, 124, 255, 0.16);
+  --sel-ring: rgba(10, 124, 255, 0.36);
+  --sel-ink: var(--ink);
+
+  /* The two halves of a segmented control. */
+  --seg-track: rgba(120, 130, 150, 0.14);
+  --seg-thumb: rgba(255, 255, 255, 0.94);
+  --seg-shadow: 0 1px 3px rgba(16, 24, 40, 0.16);
+
+  /* The day's pass, and the day it is coloured by. Kept the same in both looks:
+     it is the one surface that belongs to the number, not to the theme. */
+  --pass-up: linear-gradient(170deg, #3AB77A 0%, #127448 100%);
+  --pass-down: linear-gradient(170deg, #E96C5F 0%, #AC3529 100%);
+  --pass-glow: 0 18px 34px -14px rgba(16, 24, 40, 0.4);
+
+  /* Grain, so the panels have something to blur. A flat field and a glass panel
+     over it look identical; the tooth is what makes one read as frosted. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+  --grain-opacity: 0.55;
+
   --scrim: rgba(21, 32, 28, 0.35);
+  --panel-fill: rgba(255, 255, 255, 0.9);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --paper: #171614;
-    --card: #211F1B;
-    --border: #35312A;
-    --ink: #F2EEE5;
-    --ink-2: #ABA598;
-    --ink-3: #9A9488;
-    --ink-4: #8A8478;
-    --faint: #6F6A60;
-    --rule: #2C2924;
-    --track: #2A2722;
-    --out: #E4836A;
-    --in: #6FC49A;
-    --amber: #E7A44B;
-    --amber-soft: #2E2719;
-    --amber-line: #4A3D26;
-    --amber-press: #3A3020;
-    --primary: #E7A44B;
-    --primary-ink: #171614;
-    --primary-press: #D2913C;
+
+    /* Wallet has no accent of its own: the passes carry the colour, and the one
+       loud control is the white pill. */
+    --amber: #FFFFFF;
+    --amber-soft: rgba(255, 255, 255, 0.1);
+    --amber-line: rgba(255, 255, 255, 0.22);
+    --amber-press: rgba(255, 255, 255, 0.18);
+
+    --paper: #000000;
+    --card: #1C1C1E;
+    --border: #2E2E30;
+    --ink: #FFFFFF;
+    --ink-2: rgba(235, 235, 245, 0.6);
+    --ink-3: rgba(235, 235, 245, 0.45);
+    --ink-4: rgba(235, 235, 245, 0.32);
+    --faint: rgba(235, 235, 245, 0.26);
+    --rule: rgba(235, 235, 245, 0.1);
+    --track: rgba(235, 235, 245, 0.16);
+    --out: #FF7A6E;
+    --in: #3BD97A;
+
+    --input-fill: #2C2C2E;
+    --switch-on: #34C759;
+
+    --primary: #F5F5F7;
+    --primary-fill: #F5F5F7;
+    --primary-glow: 0 12px 26px rgba(0, 0, 0, 0.75);
+    --primary-ink: #000000;
+    --primary-press: #D6D6DA;
+
+    /* The same panels, opaque: there is nothing out here to blur. */
+    --card-fill: #1C1C1E;
+    --card-ring: transparent;
+    --card-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+    --card-blur: none;
+    --card-radius: 18px;
+
+    --stack-1: #2C2C2E;
+    --stack-2: #1F1F21;
+
+    --control-ring: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+    --control-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+
+    --sel-fill: #FFFFFF;
+    --sel-ring: #FFFFFF;
+    --sel-ink: #000000;
+
+    --seg-track: rgba(120, 120, 128, 0.24);
+    --seg-thumb: #636366;
+    --seg-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+
+    --grain: none;
+    --grain-opacity: 0;
+
+    /* Nothing to cast a shadow onto, and no rim: a pass in a wallet is a plain
+       coloured card, not a glass edge. */
+    --pass-glow: 0 0 0 0 rgba(0, 0, 0, 0);
+
     --scrim: rgba(0, 0, 0, 0.6);
+    --panel-fill: #1C1C1E;
+
+    /* Wallet is a black field: the day's sky is not on it. */
+    --wash: none;
   }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { background: var(--paper); }
+/* The field: three soft colours over the paper. They go on the root element,
+   whose background is painted across the whole canvas — the one surface a
+   backdrop-filter is certain to find when a panel asks it for something to blur
+   — and they stay put as the page scrolls under the panels. */
+html {
+  background-color: var(--paper);
+  background-image: var(--wash);
+  background-repeat: no-repeat;
+}
 
 body {
   margin: 0;
   padding: calc(env(safe-area-inset-top, 0px) + 22px) 16px calc(env(safe-area-inset-bottom, 0px) + 28px);
-  background: var(--paper);
+  background: none;
   color: var(--ink);
   font: 400 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
 }
 
+/* The grain, and at night nothing: --grain is `none` there. A field of flat
+   colour under a blurred panel looks exactly like a flat panel, so the tooth is
+   what makes the glass read as glass at all. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: soft-light;
+  background-image: var(--grain);
+  background-size: 160px 160px;
+}
+
 .sheet { max-width: 520px; margin: 0 auto; position: relative; }
 
-/* The browser's own blue focus ring clashes with the amber accent. */
+/* The browser's own focus ring is not the accent, and it clashes. */
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 .head { padding: 0 6px 18px; }
@@ -84,13 +219,82 @@ body {
 }
 .tagline { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
 
+/* A panel. By day it is glass: it takes the field's colour, blurs it and catches
+   the light on its top edge. By night the same rule paints a solid tile, because
+   the tokens it reads have been given solid answers. */
 .card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 26px;
-  padding: 20px 18px;
+  position: relative;
+  margin-top: calc(var(--stack-lift) + 10px);
   margin-bottom: 14px;
+  padding: 20px 18px;
+  border: 0;
+  border-radius: var(--card-radius);
+  background: var(--card-fill);
+  box-shadow: inset 0 0 0 0.5px var(--card-ring), var(--card-shadow);
+  -webkit-backdrop-filter: var(--card-blur);
+  backdrop-filter: var(--card-blur);
 }
+
+/* Every card stands in a stack: two shoulders of the ones behind it show above
+   its top edge. They end exactly there, never under it, so a translucent panel
+   does not show a darker band through its own glass. */
+.card::before,
+.card::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  height: calc(var(--stack-lift) / 2);
+  border-radius: 10px 10px 0 0;
+  background: var(--stack-1);
+  pointer-events: none;
+}
+.card::before { top: calc(var(--stack-lift) / -2); }
+.card::after {
+  top: calc(var(--stack-lift) * -1);
+  left: 20px;
+  right: 20px;
+  background: var(--stack-2);
+}
+
+/* The day is the front of the wallet, and its pass takes the colour of the day's
+   sign — green up, red down — so the numeral is not the only thing saying which
+   way the day went. Without :has() it stays the white pass, which is the one the
+   card in a wallet actually has. */
+.card-day {
+  --pass-ink: #0A0A0A;
+  --pass-dim: rgba(10, 10, 10, 0.5);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F1F1F3 100%);
+  color: var(--pass-ink);
+  box-shadow: var(--pass-glow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.card-day:has(.day-net.up) {
+  --pass-ink: #FFFFFF;
+  --pass-dim: rgba(255, 255, 255, 0.7);
+  background: var(--pass-up);
+}
+.card-day:has(.day-net.down) {
+  --pass-ink: #FFFFFF;
+  --pass-dim: rgba(255, 255, 255, 0.7);
+  background: var(--pass-down);
+}
+.card-day .label { color: var(--pass-dim); }
+.card-day .day-net,
+.card-day .day-net.up,
+.card-day .day-net.down {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--pass-ink);
+}
+.card-day .day-breakdown dt { color: var(--pass-dim); }
+.card-day .day-breakdown dd,
+.card-day .day-breakdown .in dd,
+.card-day .day-breakdown .out dd { color: var(--pass-ink); }
 
 .label {
   margin: 0 0 10px;
@@ -128,8 +332,8 @@ body {
   width: 100%;
   min-height: 50px;
   padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--primary);
+  border-radius: 999px;
+  background: var(--primary-fill);
   color: var(--primary-ink);
   font-size: 17px;
   font-weight: 600;
@@ -138,6 +342,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), var(--primary-glow);
 }
 .primary:active { background: var(--primary-press); }
 .primary.is-busy { opacity: 0.5; pointer-events: none; }
@@ -219,8 +424,8 @@ body {
   width: 36px;
   height: 30px;
   margin-bottom: 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 0;
+  border-radius: 999px;
   background: var(--card);
   color: var(--ink-2);
   font-family: inherit;
@@ -228,6 +433,7 @@ body {
   line-height: 1;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--control-ring);
 }
 .nav:active { background: var(--amber-soft); }
 
@@ -269,7 +475,13 @@ body {
 .cal-cell.down .net { color: var(--out); }
 .cal-cell.today { border-color: var(--border); }
 .cal-cell.today .num { color: var(--ink); }
-.cal-cell.selected { background: var(--amber-soft); border-color: var(--amber-line); }
+.cal-cell.selected {
+  background: var(--sel-fill);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--sel-ring);
+}
+.cal-cell.selected .num,
+.cal-cell.selected .net { color: var(--sel-ink); }
 
 /* ---- rows on the day ---- */
 
@@ -339,8 +551,9 @@ body {
 .share-editor {
   margin: 0 0 12px;
   padding: 12px 14px 14px;
-  border-radius: 16px;
-  background: var(--amber-soft);
+  border-radius: 18px;
+  background: var(--input-fill);
+  box-shadow: var(--control-ring);
 }
 .share-summary { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
 .field-caption {
@@ -356,33 +569,35 @@ body {
   width: 112px;
   min-height: 40px;
   padding: 8px 12px;
-  border: 1px solid var(--amber-line);
+  border: 0;
   border-radius: 12px;
-  background: var(--card);
+  background: var(--input-fill);
   color: var(--ink);
   font-family: inherit;
   font-size: 16px;
   font-variant-numeric: tabular-nums;
+  box-shadow: var(--control-ring);
 }
-.share-input:focus { outline: none; border-color: var(--amber); }
+.share-input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--amber); }
 .share-chip {
   min-height: 40px;
-  padding: 8px 12px;
-  border: 1px solid var(--amber-line);
-  border-radius: 12px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
   background: var(--card);
   color: var(--ink);
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: var(--control-ring);
 }
 .save-share {
   min-height: 40px;
   padding: 8px 18px;
   border: 0;
-  border-radius: 12px;
-  background: var(--primary);
+  border-radius: 999px;
+  background: var(--primary-fill);
   color: var(--primary-ink);
   font-family: inherit;
   font-size: 14px;
@@ -423,30 +638,32 @@ body {
   -webkit-appearance: none;
   appearance: none;
   flex: none;
-  width: 46px;
-  height: 28px;
+  width: 51px;
+  height: 31px;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: var(--rule);
+  background: var(--track);
   position: relative;
   cursor: pointer;
   transition: background 160ms ease;
 }
+/* The thumb still travels 18: 51 less the 27 of the knob and the 3 it starts
+   in at either end. */
 .switch-input::after {
   content: '';
   position: absolute;
-  top: 3px;
+  top: 2px;
   left: 3px;
-  width: 22px;
-  height: 22px;
+  width: 27px;
+  height: 27px;
   border-radius: 50%;
   background: #FFFFFF;
-  box-shadow: 0 1px 2px rgba(21, 32, 28, 0.25);
+  box-shadow: 0 2px 4px rgba(16, 24, 40, 0.28);
   transition: transform 160ms ease;
 }
-.switch-input:checked { background: var(--amber); }
+.switch-input:checked { background: var(--switch-on); }
 .switch-input:checked::after { transform: translateX(18px); }
 .switch-input:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .switch-text { font-size: 15px; color: var(--ink); }
@@ -463,14 +680,18 @@ body {
   min-width: 0;
   min-height: 42px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card);
+  border: 0;
+  border-radius: 14px;
+  background: var(--input-fill);
   color: var(--ink);
   font-family: inherit;
   font-size: 16px;
+  box-shadow: var(--control-ring);
 }
-.field input:focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+.field input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--amber), 0 0 0 4px var(--amber-soft);
+}
 
 /* iOS draws a date input at the native control's own width and centres what
    it shows, so without this it grows out of its column and sits over the
@@ -494,27 +715,28 @@ body {
   flex: 1 1 0;
   min-height: 38px;
   padding: 8px 6px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card);
+  border: 0;
+  border-radius: 999px;
+  background: var(--input-fill);
   color: var(--ink-2);
   font-family: inherit;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--control-ring);
 }
 .puck-option.is-active {
   background: var(--amber-soft);
-  border-color: var(--amber-line);
   color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--amber-line);
 }
 
 .secondary {
   grid-column: span 2;
   min-height: 44px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 999px;
   background: var(--amber-soft);
   color: var(--ink);
   font-family: inherit;
@@ -522,6 +744,7 @@ body {
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--control-ring);
 }
 .secondary:active { background: var(--amber-press); }
 
@@ -560,15 +783,16 @@ body {
 .chip {
   min-height: 44px;
   padding: 10px 8px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--card);
+  border: 0;
+  border-radius: 999px;
+  background: var(--input-fill);
   color: var(--ink);
   font-family: inherit;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--control-ring);
 }
 .chip:active { background: var(--amber-soft); }
 .chip:disabled { opacity: 0.5; }
@@ -582,7 +806,7 @@ body {
   margin: 0 0 8px;
   padding: 10px 14px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 999px;
   background: var(--amber-soft);
   color: var(--ink);
   font-family: inherit;
@@ -593,6 +817,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--control-ring);
 }
 .block-button:active { background: var(--amber-press); }
 
@@ -655,9 +880,10 @@ body {
   align-items: center;
   gap: 12px;
   margin-top: 12px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--amber-soft);
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--input-fill);
+  box-shadow: var(--control-ring);
 }
 .undo-text { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .undo-button {
@@ -704,8 +930,8 @@ body {
   min-height: 56px;
   padding: 10px 8px;
   border: 0;
-  border-radius: 18px;
-  background: var(--amber-soft);
+  border-radius: 999px;
+  background: var(--card);
   color: var(--ink);
   font-family: inherit;
   font-size: 15px;
@@ -715,9 +941,14 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--control-ring), var(--control-shadow);
 }
 .capture-button:active { background: var(--amber-press); }
-.capture-primary { background: var(--primary); color: var(--primary-ink); }
+.capture-primary {
+  background: var(--primary-fill);
+  color: var(--primary-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), var(--primary-glow);
+}
 .capture-primary:active { background: var(--primary-press); }
 
 /* ---- the week ---- */
@@ -737,10 +968,13 @@ body {
   max-height: 86vh;
   margin: auto auto 0;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 26px 26px 0 0;
-  background: var(--card);
+  border: 0;
+  border-radius: 30px 30px 0 0;
+  background: var(--panel-fill);
   color: var(--ink);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.75);
+  -webkit-backdrop-filter: var(--card-blur);
+  backdrop-filter: var(--card-blur);
 }
 .panel::backdrop { background: var(--scrim); }
 .panel-inner {
@@ -766,8 +1000,9 @@ body {
      inside the room it has. */
   width: auto;
   margin: 0;
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-ink);
+  box-shadow: var(--primary-glow);
 }
 .panel-foot .block-button:active { background: var(--primary-press); }
 .panel-foot .remove-entry {
@@ -781,15 +1016,16 @@ body {
   display: flex;
   gap: 4px;
   margin-bottom: 14px;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--rule);
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--seg-track);
+  box-shadow: var(--control-ring);
 }
 .segment {
   flex: 1 1 0;
   min-height: 34px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: none;
   color: var(--ink-2);
   font-family: inherit;
@@ -799,9 +1035,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 .segment.is-active {
-  background: var(--card);
+  background: var(--seg-thumb);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(21, 32, 28, 0.12);
+  box-shadow: var(--seg-shadow);
 }
 
 /* ---- the folded sections ---- */
@@ -825,3 +1061,55 @@ body {
 }
 .more[open] > summary { margin-bottom: 12px; }
 .more[open] > summary::after { transform: rotate(-90deg); }
+
+/* ---- the field, on the Data page ---- */
+
+/* The colours sampled from a picture: the base first, then the three tints that
+   lie over it. */
+.field-swatches { display: flex; gap: 8px; margin: 0 0 12px; }
+.field-swatch {
+  flex: 1 1 0;
+  height: 44px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 0.5px var(--border);
+}
+
+/* ---- when glass is not wanted ---- */
+
+/* iOS asks for this from Accessibility: the panels go solid and stop blurring.
+   The layout is unchanged — only what the surface is made of. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --card-fill: #FFFFFF;
+    --card-blur: none;
+    --grain-opacity: 0;
+    --panel-fill: #FFFFFF;
+    --wash: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark) {
+  :root {
+    --card-fill: #1C1C1E;
+    --panel-fill: #1C1C1E;
+  }
+}
+
+/* More contrast: the rims of the panels and the hairlines are drawn harder. */
+@media (prefers-contrast: more) {
+  :root {
+    --card-ring: rgba(15, 22, 32, 0.34);
+    --border: rgba(15, 22, 32, 0.28);
+    --ink-2: rgba(15, 22, 32, 0.82);
+    --ink-3: rgba(15, 22, 32, 0.7);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --card-ring: rgba(255, 255, 255, 0.3);
+    --border: rgba(255, 255, 255, 0.3);
+    --ink-2: rgba(235, 235, 245, 0.82);
+    --ink-3: rgba(235, 235, 245, 0.7);
+  }
+}

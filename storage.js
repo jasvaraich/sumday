@@ -11,7 +11,11 @@ import { MANUAL_DATE_SOURCE, fingerprintFor, mergeTransactions, withAmounts } fr
 
 const KEY = 'sumday.v1';
 const VAULT_KEY = 'sumday.vault.v1';
+const FIELD_KEY = 'sumday.field.v1';
 const VERSION = 1;
+
+/** What a colour from a picture has to look like to be kept. */
+const HEX = /^#[0-9a-f]{6}$/i;
 
 export function emptyLedger() {
   return { version: VERSION, transactions: [], incomes: [], spreads: [] };
@@ -245,6 +249,60 @@ export function saveVault(settings) {
 export function forgetVault() {
   try {
     localStorage.removeItem(VAULT_KEY);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+
+/* ------------------------------------------------------------------------- *
+ * The field's colours, kept apart from the ledger as well
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The field is a look, not money: four colours sampled from a picture on this
+ * phone, under their own key, so a backup file or a sheet never carries them and
+ * a restore never repaints someone else's page.
+ *
+ * @returns {{base: string, a: string, b: string, c: string}|null}
+ */
+export function loadField() {
+  try {
+    const raw = localStorage.getItem(FIELD_KEY);
+    if (!raw) return null;
+    const stored = JSON.parse(raw);
+    if (!stored || typeof stored !== 'object') return null;
+
+    const { base, a, b, c } = stored;
+    const colours = [base, a, b, c];
+    if (!colours.every((colour) => typeof colour === 'string' && HEX.test(colour))) return null;
+
+    return { base, a, b, c };
+  } catch (error) {
+    return null;
+  }
+}
+
+/** @returns {boolean} true when the colours were written. */
+export function saveField(field) {
+  try {
+    localStorage.setItem(FIELD_KEY, JSON.stringify({
+      base: field.base,
+      a: field.a,
+      b: field.b,
+      c: field.c,
+    }));
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+/** Back to the app's own cream field. The picture was never kept. */
+export function forgetField() {
+  try {
+    localStorage.removeItem(FIELD_KEY);
     return true;
   } catch (error) {
     return false;

@@ -8,9 +8,10 @@
  */
 
 import { dayKey, isLedgerEmpty } from './ledger.js';
-import { loadLedger, saveLedger, loadVault, saveVault, forgetVault } from './storage.js';
+import { loadLedger, saveLedger, loadVault, saveVault, forgetVault, loadField, saveField, forgetField } from './storage.js';
 import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBackup, restoredMessage } from './backup.js';
 import { vaultSettings, vaultRead, vaultWrite } from './vault.js';
+import { sampleField } from './field.js';
 
 const els = {
   copyTransactions: document.getElementById('copy-transactions'),
@@ -29,10 +30,16 @@ const els = {
   vaultNewToken: document.getElementById('vault-new-token'),
   vaultStatus: document.getElementById('vault-status'),
   storageNote: document.getElementById('storage-note'),
+  fieldFile: document.getElementById('field-file'),
+  fieldPick: document.getElementById('field-pick'),
+  fieldClear: document.getElementById('field-clear'),
+  fieldStatus: document.getElementById('field-status'),
+  fieldSwatches: document.getElementById('field-swatches'),
 };
 
 let ledger = loadLedger();
 let vault = loadVault();
+let fieldColours = loadField();
 let vaultFormOpen = false;
 
 function todayKey() {
@@ -255,6 +262,117 @@ els.vaultForget.addEventListener('click', () => {
 });
 
 /* ---------------------------------------------------------------------- *
+ * The field
+ * ---------------------------------------------------------------------- */
+
+/**
+ * The day look is glass, and glass shows the field under it. No browser can read
+ * the phone's wallpaper, so this asks for the picture once, keeps the four
+ * colours it finds, and lets the app paint with them. The picture itself is
+ * dropped as soon as it has been read.
+ */
+
+function setFieldStatus(text, tone) {
+  els.fieldStatus.textContent = text;
+  if (tone) els.fieldStatus.dataset.tone = tone;
+  else delete els.fieldStatus.dataset.tone;
+}
+
+function renderField() {
+  els.fieldClear.hidden = !fieldColours;
+  els.fieldSwatches.hidden = !fieldColours;
+  els.fieldSwatches.replaceChildren();
+
+  if (!fieldColours) return;
+
+  for (const colour of [fieldColours.base, fieldColours.a, fieldColours.b, fieldColours.c]) {
+    const chip = document.createElement('span');
+    chip.className = 'field-swatch';
+    chip.style.background = colour;
+    els.fieldSwatches.append(chip);
+  }
+}
+
+/** The picture as an <img>, so whatever Safari can show — a HEIC from Photos
+ *  among them — is what gets sampled. */
+function pictureFrom(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('That file could not be read as a picture.'));
+    };
+
+    image.src = url;
+  });
+}
+
+/**
+ * The middle square of the picture, shrunk to 64 by 64 and handed to field.js.
+ * A wallpaper's edges are where the clock and the dock sit, and they are the
+ * part least like the colour the screen actually is.
+ */
+function coloursOf(image) {
+  const side = 64;
+  const box = Math.min(image.naturalWidth, image.naturalHeight);
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side;
+
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(
+    image,
+    (image.naturalWidth - box) / 2,
+    (image.naturalHeight - box) / 2,
+    box,
+    box,
+    0,
+    0,
+    side,
+    side,
+  );
+
+  return sampleField(context.getImageData(0, 0, side, side).data);
+}
+
+els.fieldFile.addEventListener('change', async () => {
+  const file = els.fieldFile.files && els.fieldFile.files[0];
+  els.fieldFile.value = '';
+  if (!file) return;
+
+  setFieldStatus('Reading the picture…', '');
+
+  try {
+    const field = coloursOf(await pictureFrom(file));
+    if (!field) throw new Error('That picture has no colours to take.');
+
+    if (!saveField(field)) {
+      setFieldStatus('This browser would not keep the colours. Nothing is being saved on this device.', 'error');
+      return;
+    }
+
+    fieldColours = field;
+    renderField();
+    setFieldStatus('Field set. Open SumDay by day to see it; the night look does not use it.', 'done');
+  } catch (error) {
+    setFieldStatus(messageOf(error), 'error');
+  }
+});
+
+els.fieldClear.addEventListener('click', () => {
+  forgetField();
+  fieldColours = null;
+  renderField();
+  setFieldStatus('Back to SumDay’s own colours.', '');
+});
+
+/* ---------------------------------------------------------------------- *
  * Formatting
  * ---------------------------------------------------------------------- */
 
@@ -279,6 +397,7 @@ function messageOf(error) {
  * ---------------------------------------------------------------------- */
 
 renderVault();
+renderField();
 
 if (vault) {
   // A save the app made on its own can fail with this page shut, so the reason

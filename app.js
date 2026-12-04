@@ -6,7 +6,7 @@
 
 import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
 import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, MANUAL_DATE_SOURCE } from './ledger.js';
-import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault } from './storage.js';
+import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, loadField } from './storage.js';
 import { backupToText } from './backup.js';
 import { vaultWrite } from './vault.js';
 
@@ -1391,9 +1391,43 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------------------------------------------------------------------- *
+ * The field
+ * ---------------------------------------------------------------------- */
+
+/**
+ * By day the panels are glass, and a glass panel shows the field under it. That
+ * field is four colours taken from a wallpaper photo on the Data page, or the
+ * stylesheet's own cream when none was taken. They are put on <html> so the day
+ * theme reads them; the dark theme ignores them and paints black.
+ *
+ * The phone's status bar is told the same colour, so it does not sit a shade
+ * away from the page under it.
+ */
+function applyField() {
+  const field = loadField();
+  const root = document.documentElement;
+
+  if (!field) {
+    for (const name of ['--field-base', '--field-a', '--field-b', '--field-c']) {
+      root.style.removeProperty(name);
+    }
+    return;
+  }
+
+  root.style.setProperty('--field-base', field.base);
+  root.style.setProperty('--field-a', field.a);
+  root.style.setProperty('--field-b', field.b);
+  root.style.setProperty('--field-c', field.c);
+
+  const bar = document.querySelector('meta[name="theme-color"][media*="light"]');
+  if (bar) bar.content = field.base;
+}
+
+/* ---------------------------------------------------------------------- *
  * Start
  * ---------------------------------------------------------------------- */
 
+applyField();
 renderAll();
 
 if (vault) {

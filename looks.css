@@ -1,0 +1,529 @@
+/*
+ * The looks gallery: one day, eight ways.
+ *
+ * styles.css is not forked. Every look is the same markup with the tokens in
+ * styles.css's `:root` block re-declared on the frame that holds it, so the rules
+ * already written there read the new values — a look costs a dozen lines, not a
+ * stylesheet. Only what a token cannot carry is written per look: whether a card
+ * is a shadow on the page or a hairline, how round it is, and how the digits and
+ * the one loud button are drawn.
+ *
+ * The frame's own chrome is deliberately outside the tokens: a grey hairline and
+ * a shadow belong to this page, never to a look.
+ */
+
+/* ---- the gallery ---- */
+
+.looks-row {
+  display: flex;
+  gap: 16px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 4px 2px 22px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+.look { flex: 0 0 340px; scroll-snap-align: start; }
+
+.look-cap { min-height: 66px; margin: 0 0 8px; padding: 0 8px; }
+.look-cap h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.look-cap p { margin: 2px 0 0; color: var(--ink-3); font-size: 12.5px; line-height: 1.42; }
+
+.frame {
+  padding: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 34px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+
+  /* These frames are colour studies of the app as it was: the card stack, the
+     glass fill and the tinted selection the app now ships with are turned off
+     here, so a frame shows only what its own tokens say. */
+  --card-fill: var(--card);
+  --card-ring: var(--border);
+  --card-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+  --card-blur: none;
+  --card-radius: 20px;
+  --stack-lift: 0;
+  --sel-fill: var(--amber-soft);
+  --sel-ring: var(--amber-line);
+  --sel-ink: var(--ink);
+  --seg-track: var(--rule);
+  --seg-thumb: var(--card);
+  --seg-shadow: 0 1px 2px rgba(21, 32, 28, 0.12);
+  --control-ring: inset 0 0 0 1px var(--border);
+  --control-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
+}
+.frame .sheet { max-width: none; margin: 0; }
+
+/* ---- 1. Card — Apple Card and Wallet ---- */
+
+.frame[data-theme="card"] {
+  color-scheme: light;
+  --paper: #F2F2F7;
+  --card: #FFFFFF;
+  --border: #FFFFFF;
+  --ink: #1D1D1F;
+  --ink-2: #6E6E73;
+  --ink-3: #86868B;
+  --ink-4: #AEAEB2;
+  --faint: #C7C7CC;
+  --rule: #F2F2F7;
+  --track: #E8E8ED;
+  /* Spending prints in black, as it does on the statement; only money in
+     carries a colour, which is what Apple Card's cash back does. */
+  --out: #1D1D1F;
+  --in: #248A3D;
+  --amber: #1D1D1F;
+  --amber-soft: #F5F5F7;
+  --amber-line: #D2D2D7;
+  --amber-press: #EBEBF0;
+  --primary: #1D1D1F;
+  --primary-ink: #FFFFFF;
+  --primary-press: #000000;
+}
+
+.frame[data-theme="card"] .card {
+  border-color: transparent;
+  border-radius: 22px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 26px rgba(0, 0, 0, 0.06);
+}
+.frame[data-theme="card"] .day-net,
+.frame[data-theme="card"] .day-breakdown dd {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+}
+.frame[data-theme="card"] .day-net { font-size: 46px; font-weight: 600; letter-spacing: -0.035em; }
+.frame[data-theme="card"] .label { color: var(--ink-3); }
+.frame[data-theme="card"] .capture-button { border-radius: 16px; }
+.frame[data-theme="card"] .capture-primary { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16); }
+.frame[data-theme="card"] .cal-cell.selected { background: #1D1D1F; border-color: #1D1D1F; }
+.frame[data-theme="card"] .cal-cell.selected .num,
+.frame[data-theme="card"] .cal-cell.selected .net { color: #FFFFFF; }
+.frame[data-theme="card"] .segments { background: #F2F2F7; }
+.frame[data-theme="card"] .segment.is-active { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+
+/* ---- 2. Glass — iOS 26 Liquid Glass ---- */
+
+/* Liquid Glass is colourless: the tint it shows is what sits behind it, so the
+   field is a wash of soft colour and grain, and the panels throw it back blurred,
+   brightened and rimmed. The three tints are the content the glass is over. */
+.frame[data-theme="glass"] {
+  color-scheme: light;
+  --paper: #E7ECF4;
+  --card: rgba(255, 255, 255, 0.42);
+  --border: rgba(255, 255, 255, 0.6);
+  --ink: #0B0E14;
+  --ink-2: rgba(11, 14, 20, 0.6);
+  --ink-3: rgba(11, 14, 20, 0.45);
+  --ink-4: rgba(11, 14, 20, 0.34);
+  --faint: rgba(11, 14, 20, 0.24);
+  --rule: rgba(11, 14, 20, 0.08);
+  --track: rgba(11, 14, 20, 0.1);
+  --out: #D70015;
+  --in: #248A3D;
+  --amber: #007AFF;
+  --amber-soft: rgba(0, 122, 255, 0.12);
+  --amber-line: rgba(0, 122, 255, 0.28);
+  --amber-press: rgba(0, 122, 255, 0.2);
+  --primary: #0A7CFF;
+  --primary-ink: #FFFFFF;
+  --primary-press: #0066DB;
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(58% 40% at 10% 2%, #A9C8FA 0%, rgba(169, 200, 250, 0) 100%),
+    radial-gradient(52% 36% at 96% 14%, #F7C2D8 0%, rgba(247, 194, 216, 0) 100%),
+    radial-gradient(66% 44% at 42% 104%, #B9E7CD 0%, rgba(185, 231, 205, 0) 100%),
+    linear-gradient(180deg, #F0F3F9 0%, #E2E8F2 100%);
+}
+
+/* A backdrop-filter has nothing to show unless there is something behind it to
+   blur, so the field is grained: where a panel crosses it the panel goes milky,
+   which is the whole reason glass reads as glass and not as a pale card. */
+.frame[data-theme="glass"]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.6;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+.frame[data-theme="glass"] > .sheet { position: relative; z-index: 1; }
+
+/* The same glass over what SumDay really has behind its panels: flat paper and
+   nothing else. No blooms, no grain, so what the material shows is what it would
+   show in the app. Everything above is shared; only the field differs. */
+.frame[data-theme="glass"][data-field="paper"] {
+  --paper: #F7F4ED;
+  --ink: #15201C;
+  --ink-2: rgba(21, 32, 28, 0.62);
+  --ink-3: rgba(21, 32, 28, 0.46);
+  --ink-4: rgba(21, 32, 28, 0.35);
+  background: #F7F4ED;
+}
+.frame[data-theme="glass"][data-field="paper"]::before { display: none; }
+
+/* The material: it takes the colour of what is behind it and bends the light at
+   its rim — one hard bright line on the top edge, a softer catch along the foot. */
+.frame[data-theme="glass"] .card,
+.frame[data-theme="glass"] .undo {
+  position: relative;
+  border: 0;
+  border-radius: 28px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.48) 100%);
+  -webkit-backdrop-filter: blur(30px) saturate(210%);
+  backdrop-filter: blur(30px) saturate(210%);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -12px 18px -16px rgba(255, 255, 255, 0.95),
+    0 1px 1px rgba(16, 24, 40, 0.05),
+    0 16px 32px -16px rgba(16, 24, 40, 0.26);
+}
+
+/* iOS 26 talks in sentences, even where the app it borrows from used a spec
+   sheet's tracked capitals. */
+.frame[data-theme="glass"] .label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+.frame[data-theme="glass"] .day-net {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  font-size: 50px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+/* The loud action is a capsule of tint with the light running over its top; every
+   other control is the same material as the panels, smaller. */
+.frame[data-theme="glass"] .capture-button,
+.frame[data-theme="glass"] .block-button,
+.frame[data-theme="glass"] .primary,
+.frame[data-theme="glass"] .secondary,
+.frame[data-theme="glass"] .chip,
+.frame[data-theme="glass"] .nav,
+.frame[data-theme="glass"] .share-chip,
+.frame[data-theme="glass"] .puck-option,
+.frame[data-theme="glass"] .save-share { border-radius: 999px; }
+.frame[data-theme="glass"] .capture-button,
+.frame[data-theme="glass"] .block-button,
+.frame[data-theme="glass"] .secondary {
+  border: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.4) 100%);
+  -webkit-backdrop-filter: blur(20px) saturate(200%);
+  backdrop-filter: blur(20px) saturate(200%);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 10px 20px -12px rgba(16, 24, 40, 0.32);
+}
+.frame[data-theme="glass"] .capture-primary {
+  background: linear-gradient(180deg, #4BA2FF 0%, #007AFF 52%, #006CE4 100%);
+  color: var(--primary-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 12px 24px -12px rgba(0, 122, 255, 0.75);
+}
+.frame[data-theme="glass"] .nav,
+.frame[data-theme="glass"] .chip {
+  border: 0;
+  background: rgba(255, 255, 255, 0.5);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.85);
+}
+
+.frame[data-theme="glass"] .field input,
+.frame[data-theme="glass"] .share-input {
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.58);
+  -webkit-backdrop-filter: blur(18px) saturate(200%);
+  backdrop-filter: blur(18px) saturate(200%);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.9);
+}
+.frame[data-theme="glass"] .segments {
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(120, 130, 150, 0.14);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.6);
+}
+.frame[data-theme="glass"] .segment {
+  border-radius: 999px;
+  box-shadow: none;
+}
+.frame[data-theme="glass"] .segment.is-active {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.16), inset 0 0 0 0.5px rgba(255, 255, 255, 1);
+}
+/* A selected day is tinted glass, not a filled shape. */
+.frame[data-theme="glass"] .cal-cell { border-radius: 14px; }
+.frame[data-theme="glass"] .cal-cell.today { border-color: rgba(0, 122, 255, 0.3); }
+.frame[data-theme="glass"] .cal-cell.selected {
+  border: 0;
+  background: rgba(0, 122, 255, 0.16);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 122, 255, 0.36);
+}
+/* The switch is 51 by 31: the one proportion Apple has not changed since iOS 7,
+   and the thumb still travels 18 once the track and knob are cut to it. */
+.frame[data-theme="glass"] .switch-input {
+  width: 51px;
+  height: 31px;
+  background: rgba(120, 130, 150, 0.3);
+}
+.frame[data-theme="glass"] .switch-input::after {
+  width: 27px;
+  height: 27px;
+  box-shadow: 0 2px 4px rgba(16, 24, 40, 0.28);
+}
+
+/* ---- 3. Wallet — a day as a pass ---- */
+
+.frame[data-theme="wallet"] {
+  color-scheme: dark;
+  --paper: #000000;
+  --card: #1C1C1E;
+  --border: #2E2E30;
+  --ink: #FFFFFF;
+  --ink-2: rgba(235, 235, 245, 0.6);
+  --ink-3: rgba(235, 235, 245, 0.45);
+  --ink-4: rgba(235, 235, 245, 0.32);
+  --faint: rgba(235, 235, 245, 0.26);
+  --rule: rgba(235, 235, 245, 0.1);
+  --track: rgba(235, 235, 245, 0.16);
+  --out: #FF7A6E;
+  --in: #3BD97A;
+  /* Wallet has no accent of its own — the passes carry the colour, and the one
+     loud control is the white pill. */
+  --amber: #FFFFFF;
+  --amber-soft: rgba(255, 255, 255, 0.1);
+  --amber-line: rgba(255, 255, 255, 0.22);
+  --amber-press: rgba(255, 255, 255, 0.18);
+  --primary: #F5F5F7;
+  --primary-ink: #000000;
+  --primary-press: #D6D6DA;
+  background: #000000;
+}
+
+/* Every section is a pass in the stack: two shoulders of grey stand above each
+   top edge, so the eye reads a wallet and not a list of cards. */
+.frame[data-theme="wallet"] .card {
+  margin-top: 16px;
+  border: 0;
+  border-radius: 18px;
+  background: #1C1C1E;
+  box-shadow: 0 -7px 0 -2px #2C2C2E, 0 -13px 0 -4px #1F1F21;
+}
+
+/* The day is the front of the wallet, and its pass takes the colour of the day's
+   sign — green up, red down — so the numeral is not the only thing saying which
+   way the day went. A browser without :has() gets the white pass, which is the
+   one Apple Card actually has. */
+.frame[data-theme="wallet"] .card:first-of-type {
+  --pass-ink: #0A0A0A;
+  --pass-dim: rgba(10, 10, 10, 0.48);
+  margin-top: 18px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F1F1F3 100%);
+  color: var(--pass-ink);
+  box-shadow: 0 -7px 0 -2px #4C4C4E, 0 -13px 0 -4px #333335, 0 18px 34px rgba(0, 0, 0, 0.6);
+}
+.frame[data-theme="wallet"] .card:first-of-type:has(.day-net.up) {
+  --pass-ink: #FFFFFF;
+  --pass-dim: rgba(255, 255, 255, 0.68);
+  background: linear-gradient(170deg, #38B478 0%, #13794A 100%);
+}
+.frame[data-theme="wallet"] .card:first-of-type:has(.day-net.down) {
+  --pass-ink: #FFFFFF;
+  --pass-dim: rgba(255, 255, 255, 0.68);
+  background: linear-gradient(170deg, #EC6E60 0%, #AE362A 100%);
+}
+.frame[data-theme="wallet"] .card:first-of-type .label { color: var(--pass-dim); }
+.frame[data-theme="wallet"] .card:first-of-type .day-net {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--pass-ink);
+}
+.frame[data-theme="wallet"] .card:first-of-type .day-breakdown dt { color: var(--pass-dim); }
+.frame[data-theme="wallet"] .card:first-of-type .day-breakdown dd { color: var(--pass-ink); }
+
+.frame[data-theme="wallet"] .capture-button,
+.frame[data-theme="wallet"] .block-button,
+.frame[data-theme="wallet"] .primary,
+.frame[data-theme="wallet"] .secondary,
+.frame[data-theme="wallet"] .chip { border-radius: 999px; }
+.frame[data-theme="wallet"] .capture-primary { box-shadow: 0 12px 26px rgba(0, 0, 0, 0.75); }
+.frame[data-theme="wallet"] .segments { padding: 3px; border-radius: 999px; background: rgba(120, 120, 128, 0.24); }
+.frame[data-theme="wallet"] .segment { border-radius: 999px; }
+.frame[data-theme="wallet"] .segment.is-active { background: #636366; box-shadow: none; }
+.frame[data-theme="wallet"] .field input,
+.frame[data-theme="wallet"] .share-input { border-color: transparent; background: #2C2C2E; }
+.frame[data-theme="wallet"] .switch-input:checked { background: #34C759; }
+.frame[data-theme="wallet"] .cal-cell { border-radius: 12px; }
+.frame[data-theme="wallet"] .cal-cell.selected { background: #FFFFFF; border-color: #FFFFFF; }
+.frame[data-theme="wallet"] .cal-cell.selected .num,
+.frame[data-theme="wallet"] .cal-cell.selected .net { color: #000000; }
+.frame[data-theme="wallet"] .nav { border-radius: 999px; background: #1C1C1E; }
+
+/* ---- 4. Health — the Health app's tiles ---- */
+
+.frame[data-theme="health"] {
+  color-scheme: light;
+  --paper: #F2F2F7;
+  --card: #FFFFFF;
+  --border: #FFFFFF;
+  --ink: #1C1C1E;
+  --ink-2: #6E6E73;
+  --ink-3: #8E8E93;
+  --ink-4: #AEAEB2;
+  --faint: #C7C7CC;
+  --rule: #F2F2F7;
+  --track: #E5E5EA;
+  --out: #E02B20;
+  --in: #1F8A44;
+  --amber: #007AFF;
+  --amber-soft: rgba(0, 122, 255, 0.12);
+  --amber-line: rgba(0, 122, 255, 0.28);
+  --amber-press: rgba(0, 122, 255, 0.2);
+  --primary: #1C1C1E;
+  --primary-ink: #FFFFFF;
+  --primary-press: #000000;
+}
+
+.frame[data-theme="health"] .card {
+  border-color: transparent;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.frame[data-theme="health"] .day-net { font-size: 48px; font-weight: 700; letter-spacing: -0.02em; }
+
+/* Each figure is a tile, coloured the way the Health app colours a metric. */
+.frame[data-theme="health"] .day-breakdown { gap: 10px; }
+.frame[data-theme="health"] .day-breakdown div {
+  padding: 8px 12px 9px;
+  border-radius: 14px;
+  background: rgba(0, 122, 255, 0.08);
+}
+.frame[data-theme="health"] .day-breakdown .in { background: rgba(48, 209, 88, 0.14); }
+.frame[data-theme="health"] .day-breakdown .out { background: rgba(255, 59, 48, 0.12); }
+
+.frame[data-theme="health"] .capture-button { border-radius: 18px; background: rgba(0, 122, 255, 0.1); }
+.frame[data-theme="health"] .capture-primary { background: var(--primary); color: var(--primary-ink); }
+.frame[data-theme="health"] .cal-cell { border-radius: 14px; }
+.frame[data-theme="health"] .cal-cell.today { border-color: rgba(0, 122, 255, 0.35); }
+.frame[data-theme="health"] .cal-cell.selected { background: rgba(0, 122, 255, 0.16); border-color: rgba(0, 122, 255, 0.32); }
+.frame[data-theme="health"] .segment { border-radius: 12px; }
+
+/* ---- 5. Watch — watchOS ---- */
+
+.frame[data-theme="watch"] {
+  color-scheme: dark;
+  --paper: #000000;
+  --card: #000000;
+  --border: rgba(255, 255, 255, 0.14);
+  --ink: #FFFFFF;
+  --ink-2: rgba(255, 255, 255, 0.55);
+  --ink-3: rgba(255, 255, 255, 0.42);
+  --ink-4: rgba(255, 255, 255, 0.3);
+  --faint: rgba(255, 255, 255, 0.22);
+  --rule: rgba(255, 255, 255, 0.1);
+  --track: rgba(255, 255, 255, 0.14);
+  --out: #FF6A5E;
+  --in: #B7F04A;
+  /* On a watch face there is one colour, so the one loud button and the day's
+     number in wear the same lime. */
+  --amber: #B7F04A;
+  --amber-soft: rgba(183, 240, 74, 0.14);
+  --amber-line: rgba(183, 240, 74, 0.4);
+  --amber-press: rgba(183, 240, 74, 0.22);
+  --primary: #B7F04A;
+  --primary-ink: #000000;
+  --primary-press: #A2DC46;
+  background: #000000;
+}
+
+/* No card at all: a section is a run of rows between two hairlines. */
+.frame[data-theme="watch"] .head { padding-bottom: 12px; }
+.frame[data-theme="watch"] .card {
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  margin-bottom: 0;
+  padding: 18px 2px;
+  background: none;
+}
+.frame[data-theme="watch"] .card:last-of-type { border-bottom: 0; }
+.frame[data-theme="watch"] .day-net { font-size: 64px; font-weight: 200; letter-spacing: -0.045em; }
+.frame[data-theme="watch"] .day-breakdown { gap: 22px; }
+.frame[data-theme="watch"] .capture-button {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: none;
+}
+.frame[data-theme="watch"] .capture-primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.frame[data-theme="watch"] .cal-cell { border-radius: 999px; }
+.frame[data-theme="watch"] .cal-cell.selected { background: none; border-color: var(--primary); }
+.frame[data-theme="watch"] .cal-cell.selected .num { color: var(--primary); }
+.frame[data-theme="watch"] .undo { border-radius: 0; background: rgba(255, 255, 255, 0.06); }
+.frame[data-theme="watch"] .field input,
+.frame[data-theme="watch"] .share-input,
+.frame[data-theme="watch"] .segments { border-radius: 8px; background: rgba(255, 255, 255, 0.06); }
+.frame[data-theme="watch"] .segment { border-radius: 6px; }
+.frame[data-theme="watch"] .segment.is-active { background: rgba(255, 255, 255, 0.14); box-shadow: none; }
+.frame[data-theme="watch"] .block-button { border-radius: 999px; background: none; border: 1px solid rgba(255, 255, 255, 0.22); }
+
+/* ---- 6. Night — Stocks on an OLED ---- */
+
+.frame[data-theme="night"] {
+  color-scheme: dark;
+  --paper: #000000;
+  --card: #1C1C1E;
+  --border: #2C2C2E;
+  --ink: #FFFFFF;
+  --ink-2: #98989D;
+  --ink-3: #8E8E93;
+  --ink-4: #7C7C82;
+  --faint: #636366;
+  --rule: #242426;
+  --track: #2C2C2E;
+  --out: #FF453A;
+  --in: #30D158;
+  --amber: #FF9F0A;
+  --amber-soft: #2A2317;
+  --amber-line: #4A3A22;
+  --amber-press: #3A3020;
+  --primary: #0A84FF;
+  --primary-ink: #FFFFFF;
+  --primary-press: #0060CC;
+  background: #000000;
+}
+
+.frame[data-theme="night"] .card { border-radius: 20px; }
+.frame[data-theme="night"] .day-net { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; }
+.frame[data-theme="night"] .label { color: var(--ink-2); }
+.frame[data-theme="night"] .capture-button { border-radius: 14px; }
+.frame[data-theme="night"] .capture-primary { box-shadow: 0 8px 22px rgba(10, 132, 255, 0.3); }
+.frame[data-theme="night"] .cal-cell.selected {
+  background: rgba(255, 159, 10, 0.16);
+  border-color: rgba(255, 159, 10, 0.35);
+}
+.frame[data-theme="night"] .segment.is-active { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
