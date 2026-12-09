@@ -63,12 +63,6 @@
   --card-blur: blur(28px) saturate(190%);
   --card-radius: 26px;
 
-  /* The cards standing behind this one, in a stack. They stop at its top edge,
-     so nothing shows through the glass. */
-  --stack-lift: 14px;
-  --stack-1: #E6E4DF;
-  --stack-2: #F1EFEB;
-
   /* A smaller control: the same material, without a blur of its own. */
   --control-ring: inset 0 0 0 0.5px rgba(255, 255, 255, 0.85);
   --control-shadow: 0 10px 20px -12px rgba(16, 24, 40, 0.32);
@@ -137,9 +131,6 @@
     --card-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
     --card-blur: none;
     --card-radius: 18px;
-
-    --stack-1: #2C2C2E;
-    --stack-2: #1F1F21;
 
     --control-ring: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
     --control-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
@@ -224,7 +215,6 @@ body::after {
    the tokens it reads have been given solid answers. */
 .card {
   position: relative;
-  margin-top: calc(var(--stack-lift) + 10px);
   margin-bottom: 14px;
   padding: 20px 18px;
   border: 0;
@@ -235,32 +225,7 @@ body::after {
   backdrop-filter: var(--card-blur);
 }
 
-/* Every card stands in a stack: two shoulders of the ones behind it show above
-   its top edge. They end exactly there, never under it, so a translucent panel
-   does not show a darker band through its own glass. */
-.card::before,
-.card::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  height: calc(var(--stack-lift) / 2);
-  border-radius: 10px 10px 0 0;
-  background: var(--stack-1);
-  pointer-events: none;
-}
-.card::before { top: calc(var(--stack-lift) / -2); }
-.card::after {
-  top: calc(var(--stack-lift) * -1);
-  left: 20px;
-  right: 20px;
-  background: var(--stack-2);
-}
-
-/* The day is the front of the wallet, and its pass takes the colour of the day's
-   sign — green up, red down — so the numeral is not the only thing saying which
-   way the day went. Without :has() it stays the white pass, which is the one the
-   card in a wallet actually has. */
+/* The day's pass, and the colour it takes from the day's sign. */
 .card-day {
   --pass-ink: #0A0A0A;
   --pass-dim: rgba(10, 10, 10, 0.5);
