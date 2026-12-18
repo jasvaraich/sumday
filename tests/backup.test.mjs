@@ -158,3 +158,37 @@ test('the words for what a restore did count every kind it added', () => {
     'Restored 0 transactions, 0 incomes and 0 spread expenses, 2 already here.',
   );
 });
+
+test('a backup carries the account id it was made from', () => {
+  const source = { ...LEDGER, accountId: 'acct-mine' };
+  const text = backupToText(source, new Date('2026-09-24T12:00:00Z'));
+  assert.equal(JSON.parse(text).accountId, 'acct-mine');
+  assert.equal(readBackup(text).accountId, 'acct-mine');
+});
+
+test('a ledger that already holds something keeps its own account id when another arrives', () => {
+  const current = { ...LEDGER, accountId: 'acct-mine' };
+  const incoming = readBackup(JSON.stringify({
+    app: 'sumday',
+    accountId: 'acct-theirs',
+    transactions: [{ date: '2026-09-25', merchant: 'Tea', amountCents: 300 }],
+    incomes: [],
+  }));
+
+  const merged = mergeBackup(current, incoming);
+  assert.equal(merged.ledger.accountId, 'acct-mine');
+  assert.equal(merged.addedTransactions, 1);
+});
+
+test('a backup saved before account ids are here still restores, and leaves the account alone', () => {
+  const current = { version: 1, accountId: 'acct-mine', transactions: [], incomes: [] };
+  const incoming = readBackup(JSON.stringify({
+    app: 'sumday',
+    transactions: [{ date: '2026-09-25', merchant: 'Tea', amountCents: 300 }],
+    incomes: [],
+  }));
+
+  const merged = mergeBackup(current, incoming);
+  assert.equal(merged.ledger.accountId, 'acct-mine');
+  assert.equal(merged.addedTransactions, 1);
+});

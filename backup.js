@@ -9,7 +9,8 @@
  * under Node and are simple to port.
  */
 
-import { addDays, dayDifference, dayTotals, fingerprintOf, mergeTransactions, shareOf } from './ledger.js';
+import { addDays, dayDifference, dayTotals, fingerprintOf, isLedgerEmpty, mergeTransactions, shareOf } from './ledger.js';
+import { accountIdOf } from './account.js';
 
 const APP = 'sumday';
 const VERSION = 1;
@@ -77,6 +78,7 @@ export function buildBackup(entries = {}, exportedAt = new Date()) {
     app: APP,
     version: VERSION,
     exportedAt: (exportedAt instanceof Date ? exportedAt : new Date(exportedAt)).toISOString(),
+    accountId: accountIdOf(entries),
     transactions: entries.transactions || [],
     incomes: entries.incomes || [],
     spreads: entries.spreads || [],
@@ -91,7 +93,7 @@ export function backupToText(entries = {}, exportedAt = new Date()) {
  * Read a backup file's text. Throws a TypeError with a plain message when the
  * text is not one; otherwise returns the entries it could make sense of.
  *
- * @returns {{transactions: object[], incomes: object[], spreads: object[]}}
+ * @returns {{accountId: string, transactions: object[], incomes: object[], spreads: object[]}}
  */
 export function readBackup(text) {
   let parsed;
@@ -108,6 +110,7 @@ export function readBackup(text) {
   }
 
   return {
+    accountId: accountIdOf(parsed),
     transactions: parsed.transactions.map(keepTransaction).filter(Boolean),
     incomes: periodEntries(parsed.incomes),
     spreads: periodEntries(parsed.spreads),
@@ -123,6 +126,11 @@ function periodEntries(list) {
  * Put a backup back into a ledger without losing what is already there:
  * transactions are matched on their fingerprint, and incomes and spread
  * expenses on their id, so restoring the same file twice adds nothing.
+ *
+ * The account id belongs to the ledger, not to the file. A ledger with
+ * nothing in it takes the backup's account id, so a phone moving to another
+ * phone is still the same account; a ledger that already holds something
+ * keeps its own id, and the rows that were added join it.
  */
 export function mergeBackup(current = {}, incoming = {}) {
   const mergedTransactions = mergeTransactions(current.transactions || [], incoming.transactions || []);
@@ -130,13 +138,20 @@ export function mergeBackup(current = {}, incoming = {}) {
   const incomes = mergePeriods(current.incomes || [], incoming.incomes || [], 'i');
   const spreads = mergePeriods(current.spreads || [], incoming.spreads || [], 's');
 
+  const accountId = isLedgerEmpty(current)
+    ? (accountIdOf(incoming) || accountIdOf(current))
+    : (accountIdOf(current) || accountIdOf(incoming));
+
+  const ledger = {
+    ...current,
+    transactions: mergedTransactions.transactions,
+    incomes: incomes.merged,
+    spreads: spreads.merged,
+  };
+  if (accountId) ledger.accountId = accountId;
+
   return {
-    ledger: {
-      ...current,
-      transactions: mergedTransactions.transactions,
-      incomes: incomes.merged,
-      spreads: spreads.merged,
-    },
+    ledger,
     addedTransactions: mergedTransactions.added.length,
     skippedTransactions: mergedTransactions.skipped,
     addedIncomes: incomes.added.length,

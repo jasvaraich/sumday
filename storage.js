@@ -1,13 +1,20 @@
 /**
  * Where the ledger lives on this device: one JSON document in localStorage.
  *
- * Nothing is sent anywhere, and there is no account. Loading is forgiving —
- * a missing or unreadable document comes back empty rather than throwing — but
- * saving reports honestly, so the page can tell you when this browser has
- * refused to keep the numbers.
+ * This file is the only place the app keeps money on the device, so the day
+ * the numbers move to a database it is this file that changes and the pages
+ * do not: loadLedger and saveLedger become calls to that database, and the
+ * document keeps the same shape. The document carries its own account id
+ * (see account.js) so every row can go there saying whose it is.
+ *
+ * Nothing is sent anywhere, and there is no account to sign in to. Loading
+ * is forgiving — a missing or unreadable document comes back empty rather
+ * than throwing — but saving reports honestly, so the page can tell you when
+ * this browser has refused to keep the numbers.
  */
 
 import { MANUAL_DATE_SOURCE, fingerprintFor, mergeTransactions, withAmounts } from './ledger.js';
+import { newId, accountIdOf } from './account.js';
 
 const KEY = 'sumday.v1';
 const VAULT_KEY = 'sumday.vault.v1';
@@ -18,7 +25,7 @@ const VERSION = 1;
 const HEX = /^#[0-9a-f]{6}$/i;
 
 export function emptyLedger() {
-  return { version: VERSION, transactions: [], incomes: [], spreads: [] };
+  return { version: VERSION, accountId: newId(), transactions: [], incomes: [], spreads: [] };
 }
 
 export function loadLedger() {
@@ -29,6 +36,7 @@ export function loadLedger() {
     if (!stored || typeof stored !== 'object') return emptyLedger();
     return {
       version: VERSION,
+      accountId: accountIdOf(stored) || newId(),
       transactions: Array.isArray(stored.transactions) ? stored.transactions : [],
       incomes: Array.isArray(stored.incomes) ? stored.incomes : [],
       spreads: Array.isArray(stored.spreads) ? stored.spreads : [],
@@ -43,6 +51,7 @@ export function saveLedger(ledger) {
   try {
     localStorage.setItem(KEY, JSON.stringify({
       version: VERSION,
+      accountId: accountIdOf(ledger) || newId(),
       transactions: ledger.transactions,
       incomes: ledger.incomes,
       spreads: ledger.spreads || [],
@@ -69,7 +78,7 @@ export function addTransactions(ledger, rows) {
  */
 export function addIncome(ledger, input) {
   const income = {
-    id: `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    id: newId('i'),
     startsOn: input.startsOn,
     amountCents: Math.round(input.amountCents),
     coversDays: Math.max(1, Math.round(input.coversDays || 1)),
@@ -91,7 +100,7 @@ export function removeIncome(ledger, id) {
  */
 export function addSpread(ledger, input) {
   const spread = {
-    id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    id: newId('s'),
     startsOn: input.startsOn,
     amountCents: Math.round(input.amountCents),
     coversDays: Math.max(1, Math.round(input.coversDays || 1)),
