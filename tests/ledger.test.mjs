@@ -19,6 +19,7 @@ import {
   incomeShare,
   expenseShare,
   dayTotals,
+  searchTotals,
   monthTotals,
   weekTotals,
   isLedgerEmpty,
@@ -244,4 +245,40 @@ test('a ledger is empty only when nothing at all is recorded', () => {
   assert.equal(isLedgerEmpty({ spreads: [{ startsOn: '2026-09-01', amountCents: 100, coversDays: 2 }] }), false);
   assert.equal(isLedgerEmpty({ incomes: [BIWEEKLY] }), false);
   assert.equal(isLedgerEmpty({ transactions: [{ date: '2026-09-24', amountCents: 100 }] }), false);
+});
+
+
+test('search totals count full incomes and spreads, and only your part of a shared charge', () => {
+  const matches = [
+    { kind: 'income', entry: BIWEEKLY },
+    { kind: 'spread', entry: { startsOn: '2026-09-01', amountCents: 62000, coversDays: 30, label: 'Rent' } },
+    { kind: 'transaction', entry: { date: '2026-09-24', merchant: 'Dinner', amountCents: 12000, shareCents: 4000 } },
+  ];
+  assert.deepEqual(searchTotals(matches), {
+    count: 3,
+    incomeCents: 140000,
+    expenseCents: 66000,
+    netCents: 74000,
+    shared: true,
+  });
+});
+
+test('search totals leave whole charges alone and flag only a smaller part', () => {
+  const whole = { kind: 'transaction', entry: { date: '2026-09-24', merchant: 'Coffee', amountCents: 450 } };
+  const split = { kind: 'transaction', entry: { date: '2026-09-24', merchant: 'Dinner', amountCents: 12000, shareCents: 4000 } };
+
+  assert.equal(searchTotals([whole]).shared, false);
+  assert.equal(searchTotals([whole]).expenseCents, 450);
+  assert.equal(searchTotals([split]).shared, true);
+  assert.equal(searchTotals([split]).expenseCents, 4000);
+});
+
+test('search totals are empty when nothing matched', () => {
+  assert.deepEqual(searchTotals([]), {
+    count: 0,
+    incomeCents: 0,
+    expenseCents: 0,
+    netCents: 0,
+    shared: false,
+  });
 });

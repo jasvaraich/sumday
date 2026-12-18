@@ -558,6 +558,233 @@ body::after {
 
 .calm { margin: 2px 0 0; font-size: 13.5px; color: var(--ink-2); }
 
+/* ---- search ---- */
+
+.day-head { align-items: center; }
+.day-head .label { margin-bottom: 0; }
+.search-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.search-open:active { background: var(--amber-soft); color: var(--ink); }
+
+/* The search sheet takes the whole screen from the same panel material. */
+#search-sheet {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+  border-radius: 30px 30px 0 0;
+}
+#search-sheet .panel-inner {
+  height: 100%;
+  max-height: 100vh;
+  max-height: 100dvh;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 18px);
+}
+#search-sheet .panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.search-field { flex: none; margin: 0 0 4px; }
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 0 4px 0 16px;
+  border-radius: 999px;
+  background: var(--input-fill);
+  box-shadow: var(--control-ring);
+}
+.search-bar:focus-within {
+  box-shadow: inset 0 0 0 1px var(--amber), 0 0 0 4px var(--amber-soft);
+}
+.search-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 11px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 17px;
+  box-shadow: none;
+}
+.search-bar input::placeholder { color: var(--ink-3); }
+.search-bar input:focus { outline: none; box-shadow: none; }
+.search-filters {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.search-filters:active { background: var(--amber-soft); color: var(--ink); }
+.search-filter-count {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sel-fill);
+  color: var(--sel-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 0 0 0.5px var(--sel-ring);
+}
+
+.search-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 2px 0;
+}
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 9px 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sel-fill);
+  color: var(--sel-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--sel-ring);
+}
+.filter-pill:active { background: var(--amber-press); }
+.filter-pill-x { opacity: 0.6; font-size: 15px; line-height: 1; }
+
+/* The filter sheet is compact: it sits over search, which stays underneath. */
+.filter-body {
+  display: grid;
+  gap: 16px;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+.filter-group { display: grid; gap: 8px; }
+.filter-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+}
+.filter-segments { margin: 0; }
+.filter-segments .segment.is-active {
+  background: var(--sel-fill);
+  color: var(--sel-ink);
+  box-shadow: inset 0 0 0 0.5px var(--sel-ring);
+}
+.filter-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.filter-preset {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--input-fill);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: var(--control-ring);
+}
+.filter-preset:active { background: var(--amber-soft); color: var(--ink); }
+.filter-range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.filter-actions { display: flex; justify-content: flex-end; }
+.filter-actions .link-button { margin: 0; }
+.link-button:disabled { opacity: 0.4; cursor: default; }
+
+/* Plain text over the results: not another panel inside the panel. */
+.search-summary {
+  flex: none;
+  margin: 12px 0 4px;
+  padding: 0 2px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.search-count { margin: 0; font-size: 13px; color: var(--ink-2); }
+.search-totals { display: flex; gap: 22px; margin: 8px 0 0; }
+.search-totals div { display: flex; flex-direction: column; gap: 1px; }
+.search-totals dt {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.search-totals dd {
+  margin: 0;
+  font-family: ui-rounded, -apple-system, system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.search-totals .in dd { color: var(--in); }
+.search-totals .out dd { color: var(--out); }
+.search-totals .net dd.up { color: var(--in); }
+.search-totals .net dd.down { color: var(--out); }
+.search-note { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-3); }
+
+#search-results {
+  display: grid;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+.search-result {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.search-result:first-child { border-top: 0; }
+.search-result:active { background: var(--amber-soft); }
+.search-result.in .txn-amount { color: var(--in); }
+
 #expense-status:empty, #status:empty { display: none; }
 
 /* ---- income ---- */

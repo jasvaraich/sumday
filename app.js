@@ -5,7 +5,7 @@
  */
 
 import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
-import { dayKey, addDays, weekdayOf, dayKeyOf, dayTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, MANUAL_DATE_SOURCE } from './ledger.js';
+import { dayKey, addDays, weekdayOf, dayKeyOf, daysInMonth, dayTotals, searchTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, MANUAL_DATE_SOURCE } from './ledger.js';
 import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, loadField } from './storage.js';
 import { backupToText } from './backup.js';
 import { vaultWrite } from './vault.js';
@@ -19,6 +19,30 @@ const els = {
   monthLabel: document.getElementById('month-label'),
   calendar: document.getElementById('calendar'),
   dayRows: document.getElementById('day-rows'),
+  searchOpen: document.getElementById('search-open'),
+  searchSheet: document.getElementById('search-sheet'),
+  searchClose: document.getElementById('search-close'),
+  searchInput: document.getElementById('search-input'),
+  searchLive: document.getElementById('search-live'),
+  searchSummary: document.getElementById('search-summary'),
+  searchCount: document.getElementById('search-count'),
+  searchIn: document.getElementById('search-in'),
+  searchOut: document.getElementById('search-out'),
+  searchNet: document.getElementById('search-net'),
+  searchNote: document.getElementById('search-note'),
+  searchResults: document.getElementById('search-results'),
+  searchPills: document.getElementById('search-pills'),
+  filterOpen: document.getElementById('search-filters'),
+  filterCount: document.getElementById('search-filter-count'),
+  filterSheet: document.getElementById('filter-sheet'),
+  filterClose: document.getElementById('filter-close'),
+  filterFrom: document.getElementById('filter-from'),
+  filterTo: document.getElementById('filter-to'),
+  filterMin: document.getElementById('filter-min'),
+  filterMax: document.getElementById('filter-max'),
+  filterDirections: [...document.querySelectorAll('[data-direction]')],
+  filterPresets: [...document.querySelectorAll('[data-preset]')],
+  filterClear: document.getElementById('filter-clear'),
   addOpen: document.getElementById('add-open'),
   incomeOpen: document.getElementById('income-open'),
   addSheet: document.getElementById('add-sheet'),
@@ -326,6 +350,525 @@ function renderDayRows() {
   els.dayRows.append(list);
 }
 
+/* ---------------------------------------------------------------------- *
+ * Search
+ * ---------------------------------------------------------------------- */
+
+// What the filter sheet holds. Text fields keep what was typed so a partial
+// amount is not rewritten under the finger; the sheet reads them as cents.
+const searchFilters = { direction: 'all', from: '', to: '', min: '', max: '' };
+
+const SEARCH_MONTHS = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+  apr: 4, april: 4, may: 5, jun: 6, june: 6, jul: 7, july: 7,
+  aug: 8, august: 8, sep: 9, sept: 9, september: 9, oct: 10, october: 10,
+  nov: 11, november: 11, dec: 12, december: 12,
+};
+
+/** The name a result is shown by, in the ledger's own words. */
+function searchNameOf(match) {
+  const entry = match.entry;
+  if (match.kind === 'income') return entry.label || 'Income';
+  if (match.kind === 'spread') return entry.label || 'Spread expense';
+  return entry.merchant || 'No merchant read';
+}
+
+/** The words searched, without the fallback a result is shown with. */
+function searchTextOf(match) {
+  return match.kind === 'transaction'
+    ? (match.entry.merchant || '')
+    : (match.entry.label || '');
+}
+
+/** The key the day rows and a result share, for finding the row again. */
+function entryDomKey(kind, entry) {
+  if (kind === 'transaction') return `transaction:${entry.fingerprint || ''}`;
+  const id = entry.id || `${entry.startsOn}|${entry.amountCents}|${entry.label || ''}`;
+  return `${kind}:${id}`;
+}
+
+/** Lower-case, without accents, so spelling does not have to be exact. */
+function searchable(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+}
+
+/** The last day an entry belongs to: its one day, or the end of its spread. */
+function searchLastDay(match) {
+  if (typeof match.lastDay === 'string') return match.lastDay;
+  if (match.kind === 'transaction') return match.entry.date;
+  const days = Math.max(1, Math.round(Number(match.entry.coversDays) || 1));
+  return addDays(match.entry.startsOn, days - 1);
+}
+
+/** The day an entry starts on. */
+function searchFirstDay(match) {
+  if (typeof match.firstDay === 'string') return match.firstDay;
+  return match.kind === 'transaction' ? match.entry.date : match.entry.startsOn;
+}
+
+/** "Dec 18, 2026" for a result, with the year since search looks at all time. */
+function searchDayLabel(key) {
+  return dateOf(key).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+/** The entry's date, or the span it covers, for the result's second line. */
+function searchWhen(match) {
+  const first = searchFirstDay(match);
+  const last = searchLastDay(match);
+  return first === last ? searchDayLabel(first) : `${searchDayLabel(first)} – ${searchDayLabel(last)}`;
+}
+
+/** What the ledger counts for this entry: your part, or the whole amount. */
+function searchAmountOf(match) {
+  if (Number.isInteger(match.countedCents)) return match.countedCents;
+  return match.kind === 'transaction' ? shareOf(match.entry) : Math.round(match.entry.amountCents);
+}
+
+function searchCurrencyOf(match) {
+  return match.kind === 'transaction' && match.entry.currencyCode
+    ? match.entry.currencyCode
+    : currency();
+}
+
+/** Cents from a filter amount field, or null when it is empty or not money. */
+function filterCents(text) {
+  const cleaned = String(text || '').replace(/[^\d.]/g, '');
+  if (!cleaned) return null;
+  const cents = centsFromText(cleaned);
+  return Number.isInteger(cents) ? cents : null;
+}
+
+/** The filters the sheet currently stands for, with amounts already in cents. */
+function currentSearchFilters() {
+  return {
+    direction: searchFilters.direction,
+    from: searchFilters.from,
+    to: searchFilters.to,
+    minCents: filterCents(searchFilters.min),
+    maxCents: filterCents(searchFilters.max),
+  };
+}
+
+function hasSearchFilters(filters = currentSearchFilters()) {
+  return filters.direction !== 'all'
+    || Boolean(filters.from)
+    || Boolean(filters.to)
+    || filters.minCents !== null
+    || filters.maxCents !== null;
+}
+
+/** True when an entry's own date, or a covered range, overlaps the bound. */
+function entryMatchesFilters(match, filters) {
+  if (filters.direction === 'in' && match.kind !== 'income') return false;
+  if (filters.direction === 'out' && match.kind === 'income') return false;
+
+  // A range is compared as two plain dates: no day inside it is ever walked.
+  const first = searchFirstDay(match);
+  const last = searchLastDay(match);
+  if (filters.from && last < filters.from) return false;
+  if (filters.to && first > filters.to) return false;
+
+  const amount = searchAmountOf(match);
+  if (filters.minCents !== null && amount < filters.minCents) return false;
+  if (filters.maxCents !== null && amount > filters.maxCents) return false;
+  return true;
+}
+
+/** "Dec 18, 2026 – Dec 31, 2026", or the one end that is set. */
+function filterDateLabel(from, to) {
+  const start = from ? searchDayLabel(from) : '';
+  const end = to ? searchDayLabel(to) : '';
+  if (start && end) return start === end ? start : `${start} – ${end}`;
+  if (start) return `From ${start}`;
+  return `Until ${end}`;
+}
+
+/** "$20.00 – $80.00", or the one end that is set. */
+function filterAmountLabel(minCents, maxCents) {
+  if (minCents !== null && maxCents !== null) {
+    return `${formatAmount(minCents, currency())} – ${formatAmount(maxCents, currency())}`;
+  }
+  if (minCents !== null) return `At least ${formatAmount(minCents, currency())}`;
+  return `Up to ${formatAmount(maxCents, currency())}`;
+}
+
+/** The filters that are set, each with the way to clear only it. */
+function activeFilterPills() {
+  const filters = currentSearchFilters();
+  const pills = [];
+
+  if (filters.direction !== 'all') {
+    pills.push({
+      label: filters.direction === 'out' ? 'Out only' : 'In only',
+      remove: () => { searchFilters.direction = 'all'; },
+    });
+  }
+  if (filters.from || filters.to) {
+    pills.push({
+      label: filterDateLabel(filters.from, filters.to),
+      remove: () => { searchFilters.from = ''; searchFilters.to = ''; },
+    });
+  }
+  if (filters.minCents !== null || filters.maxCents !== null) {
+    pills.push({
+      label: filterAmountLabel(filters.minCents, filters.maxCents),
+      remove: () => { searchFilters.min = ''; searchFilters.max = ''; },
+    });
+  }
+  return pills;
+}
+
+/** The filter button's badge, the direction buttons, and the removable pills. */
+function renderFilterChrome() {
+  for (const button of els.filterDirections) {
+    const active = button.dataset.direction === searchFilters.direction;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+
+  const pills = activeFilterPills();
+  els.searchPills.textContent = '';
+  els.searchPills.hidden = pills.length === 0;
+  if (pills.length > 0) {
+    const list = document.createDocumentFragment();
+    for (const pill of pills) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'filter-pill';
+      button.setAttribute('aria-label', `Remove filter: ${pill.label}`);
+
+      const label = document.createElement('span');
+      label.textContent = pill.label;
+      const close = document.createElement('span');
+      close.className = 'filter-pill-x';
+      close.textContent = '×';
+      close.setAttribute('aria-hidden', 'true');
+
+      button.append(label, close);
+      button.addEventListener('click', () => {
+        pill.remove();
+        renderFilterState();
+        renderSearch();
+      });
+      list.append(button);
+    }
+    els.searchPills.append(list);
+  }
+
+  els.filterCount.hidden = pills.length === 0;
+  els.filterCount.textContent = pills.length > 0 ? String(pills.length) : '';
+  els.filterOpen.setAttribute('aria-label', pills.length > 0
+    ? `Filters, ${pills.length} active`
+    : 'Filters');
+}
+
+/** Put the sheet's own fields back on the state, after a preset, clear or pill. */
+function renderFilterState() {
+  els.filterFrom.value = searchFilters.from;
+  els.filterTo.value = searchFilters.to;
+  els.filterMin.value = searchFilters.min;
+  els.filterMax.value = searchFilters.max;
+  renderFilterChrome();
+}
+
+/** A date preset fills both bounds and applies at once, without closing. */
+function applyDatePreset(preset) {
+  const today = todayKey();
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+
+  if (preset === 'month') {
+    searchFilters.from = dayKeyOf(year, month, 1);
+    searchFilters.to = dayKeyOf(year, month, daysInMonth(year, month));
+  } else if (preset === 'recent') {
+    searchFilters.from = addDays(today, -29);
+    searchFilters.to = today;
+  } else if (preset === 'year') {
+    searchFilters.from = dayKeyOf(year, 1, 1);
+    searchFilters.to = dayKeyOf(year, 12, 31);
+  } else {
+    return;
+  }
+
+  renderFilterState();
+  renderSearch();
+}
+
+function clearSearchFilters() {
+  searchFilters.direction = 'all';
+  searchFilters.from = '';
+  searchFilters.to = '';
+  searchFilters.min = '';
+  searchFilters.max = '';
+  renderFilterState();
+  renderSearch();
+}
+
+/** Cents from a typed amount, or null when the word is not money. */
+function searchAmountFromToken(token) {
+  const cleaned = token.replace(/^(?:hk|s|nt)?[$€£¥]/i, '');
+  if (!/^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(cleaned)
+    && !/^\.\d{1,2}$/.test(cleaned)) return null;
+  const value = Number(cleaned.replace(/,/g, ''));
+  return Number.isFinite(value) ? Math.round(value * 100) : null;
+}
+
+/** The words of a search, trimmed of surrounding punctuation. */
+function searchTokens(query) {
+  return searchable(query)
+    .split(/\s+/)
+    .map((token) => token.replace(/^[,;:!?()[\]{}"“”]+|[,.;:!?()[\]{}"“”]+$/g, ''))
+    .filter((token) => token.length > 0);
+}
+
+/**
+ * What the person typed, as terms: a date, an amount, or a word to find.
+ * A month and the day beside it are one date term, with an optional year.
+ */
+function parseSearchQuery(query) {
+  const tokens = searchTokens(query);
+  const terms = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+
+    const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(token);
+    if (iso) {
+      terms.push({ type: 'date', year: Number(iso[1]), month: Number(iso[2]), day: Number(iso[3]) });
+      continue;
+    }
+
+    const month = SEARCH_MONTHS[token];
+    const nextDay = tokens[i + 1] && /^\d{1,2}$/.test(tokens[i + 1]) ? Number(tokens[i + 1]) : 0;
+    if (month && nextDay >= 1 && nextDay <= 31) {
+      let year = null;
+      if (tokens[i + 2] && /^\d{4}$/.test(tokens[i + 2])) {
+        year = Number(tokens[i + 2]);
+        i += 2;
+      } else {
+        i += 1;
+      }
+      terms.push({ type: 'date', year, month, day: nextDay });
+      continue;
+    }
+
+    const nextMonth = SEARCH_MONTHS[tokens[i + 1]];
+    if (/^\d{1,2}$/.test(token)) {
+      const day = Number(token);
+      if (nextMonth && day >= 1 && day <= 31) {
+        let year = null;
+        if (tokens[i + 2] && /^\d{4}$/.test(tokens[i + 2])) {
+          year = Number(tokens[i + 2]);
+          i += 2;
+        } else {
+          i += 1;
+        }
+        terms.push({ type: 'date', year, month: nextMonth, day });
+        continue;
+      }
+    }
+
+    const cents = searchAmountFromToken(token);
+    if (cents !== null) {
+      terms.push({ type: 'amount', cents });
+      continue;
+    }
+
+    terms.push({ type: 'text', text: token });
+  }
+
+  return terms;
+}
+
+/** The day inside an entry's date or covered range, or '' when it misses. */
+function dateKeyInRange(term, startKey, endKey) {
+  if (term.month < 1 || term.month > 12 || term.day < 1) return '';
+
+  const years = [];
+  if (term.year) {
+    years.push(term.year);
+  } else {
+    const first = Number(startKey.slice(0, 4));
+    const last = Number(endKey.slice(0, 4));
+    for (let year = first; year <= last; year += 1) years.push(year);
+  }
+
+  for (const year of years) {
+    if (term.day > daysInMonth(year, term.month)) continue;
+    const key = dayKeyOf(year, term.month, term.day);
+    if (key >= startKey && key <= endKey) return key;
+  }
+  return '';
+}
+
+/** True when an entry's amount, or a shared charge's whole amount, is this. */
+function searchAmountMatches(match, cents) {
+  if (searchAmountOf(match) === cents) return true;
+  if (match.kind !== 'transaction') return false;
+  const charged = Number.isInteger(match.chargedCents)
+    ? match.chargedCents
+    : Math.round(match.entry.amountCents);
+  return charged === cents;
+}
+
+/** Every term must find a home in the entry. */
+function entryMatchesTerms(match, terms) {
+  return terms.every((term) => {
+    if (term.type === 'text') {
+      const text = typeof match.text === 'string' ? match.text : searchable(searchTextOf(match));
+      return text.includes(term.text);
+    }
+    if (term.type === 'amount') return searchAmountMatches(match, term.cents);
+    if (term.type === 'date') {
+      return dateKeyInRange(term, searchFirstDay(match), searchLastDay(match)) !== '';
+    }
+    return false;
+  });
+}
+
+function allSearchEntries() {
+  const matches = [];
+  for (const row of ledger.transactions) matches.push({ kind: 'transaction', entry: row });
+  for (const spread of ledger.spreads) matches.push({ kind: 'spread', entry: spread });
+  for (const income of ledger.incomes) matches.push({ kind: 'income', entry: income });
+  return matches;
+}
+
+/** The newest first, by the day an entry starts, then by the day it ends. */
+function searchNewestFirst(a, b) {
+  const starts = searchFirstDay(b).localeCompare(searchFirstDay(a));
+  if (starts !== 0) return starts;
+  return searchLastDay(b).localeCompare(searchLastDay(a));
+}
+
+/** Every entry matching all the terms and filters; with neither, the 50 newest. */
+function searchMatchesFor(terms, filters) {
+  const matches = allSearchEntries()
+    .filter((match) => entryMatchesTerms(match, terms) && entryMatchesFilters(match, filters))
+    .sort(searchNewestFirst);
+
+  if (terms.length === 0 && !hasSearchFilters(filters)) return matches.slice(0, 50);
+  return matches;
+}
+
+/** The day a result opens on: its own, or the matched day inside its range. */
+function searchMatchedDay(match, terms) {
+  if (match.kind === 'transaction') return match.entry.date;
+  for (const term of terms) {
+    if (term.type !== 'date') continue;
+    const day = dateKeyInRange(term, searchFirstDay(match), searchLastDay(match));
+    if (day) return day;
+  }
+  return match.entry.startsOn;
+}
+
+/** Close search, open that day, and put the matching row in the middle of the view. */
+function revealSearchResult(match, terms) {
+  els.searchSheet.close();
+  selectDay(searchMatchedDay(match, terms));
+  const key = entryDomKey(match.kind, match.entry);
+  const row = [...els.dayRows.querySelectorAll('.txn')]
+    .find((element) => element.dataset.entryKey === key);
+  if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+/** One matching entry, as a quiet row that opens its day. */
+function searchResultElement(match, terms) {
+  const name = searchNameOf(match);
+  const amount = searchAmountOf(match);
+  const currencyCode = searchCurrencyOf(match);
+  const isIncome = match.kind === 'income';
+
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = isIncome ? 'search-result in' : 'search-result';
+  row.setAttribute('aria-label', `${name}, ${formatAmount(amount, currencyCode)}, ${searchWhen(match)}`);
+
+  const main = document.createElement('div');
+  main.className = 'txn-main';
+
+  const title = document.createElement('div');
+  title.className = 'txn-name';
+  title.textContent = name;
+
+  const meta = document.createElement('div');
+  meta.className = 'txn-meta';
+  let metaText = `${searchWhen(match)} · ${isIncome ? 'In' : 'Out'}`;
+  if (match.kind === 'transaction') {
+    const charged = Math.round(match.entry.amountCents);
+    if (amount !== charged) metaText += ` · of ${formatAmount(charged, currencyCode)} charged`;
+  }
+  meta.textContent = metaText;
+
+  main.append(title, meta);
+
+  const sum = document.createElement('div');
+  sum.className = 'txn-amount';
+  sum.textContent = formatAmount(amount, currencyCode);
+
+  row.append(main, sum);
+  row.addEventListener('click', () => { revealSearchResult(match, terms); });
+  return row;
+}
+
+function renderSearchResults(matches, query, hasQuery, terms, filtersActive) {
+  els.searchResults.textContent = '';
+
+  if (matches.length === 0) {
+    const calm = document.createElement('p');
+    calm.className = 'calm';
+    if (filtersActive && hasQuery) {
+      calm.textContent = `No entries match “${String(query || '').trim()}” with these filters. Try another search or remove a filter.`;
+    } else if (filtersActive) {
+      calm.textContent = 'No entries match these filters. Remove one or clear all.';
+    } else if (hasQuery) {
+      calm.textContent = `No entries match “${String(query || '').trim()}”. Try a name, a date like Dec 18, or an amount.`;
+    } else {
+      calm.textContent = 'Nothing recorded yet. Add an expense or income to search it.';
+    }
+    els.searchResults.append(calm);
+    return;
+  }
+
+  const list = document.createDocumentFragment();
+  for (const match of matches) list.append(searchResultElement(match, terms));
+  els.searchResults.append(list);
+}
+
+/** The totals above the results, and the results themselves, after every key. */
+function renderSearch() {
+  const query = els.searchInput.value;
+  const terms = parseSearchQuery(query);
+  const filters = currentSearchFilters();
+  const filtersActive = hasSearchFilters(filters);
+  const matches = searchMatchesFor(terms, filters);
+  const totals = searchTotals(matches);
+
+  els.searchLive.textContent = matches.length === 0
+    ? (terms.length === 0 && !filtersActive ? 'No entries recorded.' : 'No entries match.')
+    : terms.length === 0 && !filtersActive
+      ? `${matches.length} newest ${matches.length === 1 ? 'entry' : 'entries'}.`
+      : `${matches.length} ${matches.length === 1 ? 'entry' : 'entries'} found.`;
+
+  els.searchSummary.hidden = totals.count === 0;
+  if (totals.count > 0) {
+    els.searchCount.textContent = `${totals.count} ${totals.count === 1 ? 'entry' : 'entries'}`;
+    els.searchIn.textContent = formatAmount(totals.incomeCents, currency());
+    els.searchOut.textContent = formatAmount(totals.expenseCents, currency());
+    els.searchNet.textContent = signedAmount(totals.netCents);
+    els.searchNet.className = totals.netCents > 0 ? 'up'
+      : totals.netCents < 0 ? 'down'
+      : '';
+    els.searchNote.hidden = !totals.shared;
+    els.searchNote.textContent = totals.shared ? 'Shared charges count your part.' : '';
+  } else {
+    els.searchNote.hidden = true;
+    els.searchNote.textContent = '';
+  }
+
+  renderSearchResults(matches, query, terms.length > 0, terms, filtersActive);
+}
+
 /** A heading carrying the group's subtotal, over the rows it counts. */
 function dayGroup(label, subtotalCents, children) {
   const group = document.createElement('div');
@@ -400,6 +943,7 @@ function entryElement({ className, label, meta: metaText, mine, entry, kind }) {
   const row = document.createElement('button');
   row.type = 'button';
   row.className = className;
+  row.dataset.entryKey = entryDomKey(kind, entry);
   row.setAttribute('aria-label', `Edit ${label}, ${formatAmount(mine, currency())} on this day`);
 
   const main = document.createElement('div');
@@ -437,6 +981,7 @@ function transactionElement(row) {
   const el = document.createElement('div');
   el.className = 'txn';
   el.dataset.fingerprint = row.fingerprint;
+  el.dataset.entryKey = entryDomKey('transaction', row);
   el.tabIndex = 0;
   el.setAttribute('role', 'button');
   el.setAttribute('aria-expanded', String(open));
@@ -671,6 +1216,65 @@ els.monthOpen.addEventListener('click', () => {
 });
 
 els.monthClose.addEventListener('click', () => { els.monthSheet.close(); });
+
+els.searchOpen.addEventListener('click', () => {
+  els.searchInput.value = '';
+  els.searchSheet.showModal();
+  renderFilterChrome();
+  renderSearch();
+  els.searchInput.focus();
+});
+els.searchClose.addEventListener('click', () => { els.searchSheet.close(); });
+els.searchSheet.addEventListener('close', () => {
+  els.filterOpen.setAttribute('aria-expanded', 'false');
+  if (els.filterSheet.open) els.filterSheet.close();
+});
+els.searchInput.addEventListener('input', renderSearch);
+
+els.filterOpen.addEventListener('click', () => {
+  renderFilterState();
+  if (!els.filterSheet.open) els.filterSheet.showModal();
+  els.filterOpen.setAttribute('aria-expanded', 'true');
+});
+els.filterClose.addEventListener('click', () => { els.filterSheet.close(); });
+els.filterSheet.addEventListener('close', () => {
+  els.filterOpen.setAttribute('aria-expanded', 'false');
+});
+
+for (const button of els.filterDirections) {
+  button.addEventListener('click', () => {
+    searchFilters.direction = button.dataset.direction;
+    renderFilterChrome();
+    renderSearch();
+  });
+}
+
+els.filterFrom.addEventListener('input', () => {
+  searchFilters.from = els.filterFrom.value;
+  renderFilterChrome();
+  renderSearch();
+});
+els.filterTo.addEventListener('input', () => {
+  searchFilters.to = els.filterTo.value;
+  renderFilterChrome();
+  renderSearch();
+});
+els.filterMin.addEventListener('input', () => {
+  searchFilters.min = els.filterMin.value;
+  renderFilterChrome();
+  renderSearch();
+});
+els.filterMax.addEventListener('input', () => {
+  searchFilters.max = els.filterMax.value;
+  renderFilterChrome();
+  renderSearch();
+});
+
+for (const button of els.filterPresets) {
+  button.addEventListener('click', () => { applyDatePreset(button.dataset.preset); });
+}
+
+els.filterClear.addEventListener('click', () => { clearSearchFilters(); });
 
 /* ---------------------------------------------------------------------- *
  * The Add sheet

@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
 <div class="sheet">
@@ -55,7 +55,15 @@
   </section>
 
   <section class="card">
-    <h2 class="label">That day</h2>
+    <div class="label-row day-head">
+      <h2 class="label">That day</h2>
+      <button type="button" class="search-open" id="search-open" aria-label="Search entries">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="6.5"></circle>
+          <path d="m16 16 4.5 4.5"></path>
+        </svg>
+      </button>
+    </div>
     <div id="day-rows"></div>
     <div class="undo" id="undo" role="status" aria-live="polite" hidden>
       <span class="undo-text" id="undo-text"></span>
@@ -79,6 +87,100 @@
     <p><a href="./data.html">Data</a> · <a href="./tests.html">Tests</a> · <a href="./looks.html">Looks</a></p>
   </footer>
 </div>
+
+<dialog class="panel" id="search-sheet" aria-labelledby="search-title">
+  <div class="panel-inner">
+    <div class="label-row panel-head">
+      <h2 class="label" id="search-title">Search</h2>
+      <button type="button" class="link-button" id="search-close">Close</button>
+    </div>
+
+    <div class="search-field">
+      <div class="search-bar">
+        <input id="search-input" type="search" placeholder="Name, date, or amount" aria-label="Search name, date, or amount" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+        <button type="button" class="search-filters" id="search-filters" aria-label="Filters" aria-controls="filter-sheet" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7h16"></path><circle cx="9" cy="7" r="2"></circle>
+            <path d="M4 12h16"></path><circle cx="15" cy="12" r="2"></circle>
+            <path d="M4 17h16"></path><circle cx="11" cy="17" r="2"></circle>
+          </svg>
+          <span class="search-filter-count" id="search-filter-count" hidden></span>
+        </button>
+      </div>
+    </div>
+    <div class="search-pills" id="search-pills" hidden></div>
+    <p class="sr-only" id="search-live" role="status" aria-live="polite"></p>
+
+    <div class="search-summary" id="search-summary" hidden>
+      <p class="search-count" id="search-count"></p>
+      <dl class="search-totals">
+        <div class="in"><dt>In</dt><dd id="search-in">$0.00</dd></div>
+        <div class="out"><dt>Out</dt><dd id="search-out">$0.00</dd></div>
+        <div class="net"><dt>Net</dt><dd id="search-net">$0.00</dd></div>
+      </dl>
+      <p class="search-note" id="search-note" hidden></p>
+    </div>
+
+    <div class="panel-body" id="search-results"></div>
+  </div>
+</dialog>
+
+<dialog class="panel filter-sheet" id="filter-sheet" aria-labelledby="filter-title">
+  <div class="panel-inner">
+    <div class="label-row panel-head">
+      <h2 class="label" id="filter-title">Filters</h2>
+      <button type="button" class="link-button" id="filter-close">Close</button>
+    </div>
+
+    <div class="panel-body filter-body">
+      <div class="filter-group">
+        <h3 class="filter-heading">Direction</h3>
+        <div class="segments filter-segments" id="filter-direction" role="group" aria-label="Direction">
+          <button type="button" class="segment is-active" data-direction="all" aria-pressed="true">All</button>
+          <button type="button" class="segment" data-direction="out" aria-pressed="false">Out</button>
+          <button type="button" class="segment" data-direction="in" aria-pressed="false">In</button>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <h3 class="filter-heading">Dates</h3>
+        <div class="filter-presets" aria-label="Date presets">
+          <button type="button" class="filter-preset" data-preset="month">This month</button>
+          <button type="button" class="filter-preset" data-preset="recent">Last 30 days</button>
+          <button type="button" class="filter-preset" data-preset="year">This year</button>
+        </div>
+        <div class="filter-range">
+          <div class="field">
+            <label for="filter-from">From</label>
+            <input id="filter-from" type="date">
+          </div>
+          <div class="field">
+            <label for="filter-to">To</label>
+            <input id="filter-to" type="date">
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <h3 class="filter-heading">Amount</h3>
+        <div class="filter-range">
+          <div class="field">
+            <label for="filter-min">Minimum</label>
+            <input id="filter-min" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="filter-max">Maximum</label>
+            <input id="filter-max" type="text" inputmode="decimal" placeholder="No limit" autocomplete="off">
+          </div>
+        </div>
+      </div>
+
+      <div class="filter-actions">
+        <button type="button" class="link-button" id="filter-clear">Clear all</button>
+      </div>
+    </div>
+  </div>
+</dialog>
 
 <dialog class="panel" id="add-sheet" aria-labelledby="add-title">
   <div class="panel-inner">
@@ -184,6 +286,6 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script type="module" src="app.js?v=20"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>

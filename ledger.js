@@ -158,6 +158,48 @@ export function dayTotals(key, entries = {}) {
   return { key, incomeCents, expenseCents, netCents: incomeCents - expenseCents };
 }
 
+/**
+ * What a list of search matches adds up to, in whole cents.
+ *
+ * A match is `{ kind, entry }`, where kind is 'transaction', 'spread' or
+ * 'income'. A transaction counts only your part of the charge; a spread or an
+ * income counts its full amount, with no apportioning across the days it covers.
+ * `shared` is true when at least one counted transaction has a part smaller
+ * than its charge, so the screen can say why the total differs from the bills.
+ *
+ * @param {{ kind: string, entry: object }[]} matches
+ * @returns {{ count: number, incomeCents: number, expenseCents: number, netCents: number, shared: boolean }}
+ */
+export function searchTotals(matches = []) {
+  let incomeCents = 0;
+  let expenseCents = 0;
+  let shared = false;
+
+  for (const match of matches) {
+    if (!match || !match.entry) continue;
+    const entry = match.entry;
+
+    if (match.kind === 'income') {
+      incomeCents += Math.round(entry.amountCents);
+    } else if (match.kind === 'spread') {
+      expenseCents += Math.round(entry.amountCents);
+    } else if (match.kind === 'transaction') {
+      const charged = Math.round(entry.amountCents);
+      const mine = shareOf(entry);
+      expenseCents += mine;
+      if (mine !== charged) shared = true;
+    }
+  }
+
+  return {
+    count: matches.length,
+    incomeCents,
+    expenseCents,
+    netCents: incomeCents - expenseCents,
+    shared,
+  };
+}
+
 /** Every day of a month, in order. `month` is 1-12. */
 export function monthTotals(year, month, entries = {}) {
   const count = daysInMonth(year, month);
