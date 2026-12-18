@@ -210,7 +210,6 @@
 .frame[data-theme="glass"] .primary,
 .frame[data-theme="glass"] .secondary,
 .frame[data-theme="glass"] .chip,
-.frame[data-theme="glass"] .nav,
 .frame[data-theme="glass"] .share-chip,
 .frame[data-theme="glass"] .puck-option,
 .frame[data-theme="glass"] .save-share { border-radius: 999px; }
@@ -234,7 +233,6 @@
     inset 0 -1px 0 rgba(0, 0, 0, 0.14),
     0 12px 24px -12px rgba(0, 122, 255, 0.75);
 }
-.frame[data-theme="glass"] .nav,
 .frame[data-theme="glass"] .chip {
   border: 0;
   background: rgba(255, 255, 255, 0.5);
@@ -377,7 +375,6 @@
 .frame[data-theme="wallet"] .cal-cell.selected { background: #FFFFFF; border-color: #FFFFFF; }
 .frame[data-theme="wallet"] .cal-cell.selected .num,
 .frame[data-theme="wallet"] .cal-cell.selected .net { color: #000000; }
-.frame[data-theme="wallet"] .nav { border-radius: 999px; background: #1C1C1E; }
 
 /* ---- 4. Health — the Health app's tiles ---- */
 

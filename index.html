@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=22">
+<link rel="stylesheet" href="styles.css?v=23">
 </head>
 <body>
 <div class="sheet">
@@ -45,15 +45,13 @@
     <div class="label-row">
       <h2 class="label" id="week-label">Week</h2>
       <div class="week-tools">
-        <button type="button" class="nav" id="week-prev" aria-label="Previous week">‹</button>
-        <button type="button" class="nav" id="week-next" aria-label="Next week">›</button>
         <button type="button" class="link-button" id="month-open">Month</button>
       </div>
     </div>
     <div class="weekdays" aria-hidden="true">
       <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
     </div>
-    <div class="calendar week" id="week-calendar"></div>
+    <div class="week-strip" id="week-calendar"></div>
   </section>
 
   <section class="card">
@@ -175,19 +173,17 @@
     <div class="label-row panel-head">
       <h2 class="label" id="month-label"></h2>
       <div class="week-tools">
-        <button type="button" class="nav" id="month-prev" aria-label="Previous month">‹</button>
-        <button type="button" class="nav" id="month-next" aria-label="Next month">›</button>
         <button type="button" class="link-button" id="month-close">Close</button>
       </div>
     </div>
     <div class="weekdays" aria-hidden="true">
       <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
     </div>
-    <div class="calendar" id="calendar"></div>
+    <div class="month-strip" id="calendar"></div>
   </div>
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=20"></script>
 </body>
 </html>

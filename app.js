@@ -17,8 +17,6 @@ const els = {
   dayIncome: document.getElementById('day-income'),
   dayExpense: document.getElementById('day-expense'),
   monthLabel: document.getElementById('month-label'),
-  monthPrev: document.getElementById('month-prev'),
-  monthNext: document.getElementById('month-next'),
   calendar: document.getElementById('calendar'),
   dayRows: document.getElementById('day-rows'),
   addOpen: document.getElementById('add-open'),
@@ -30,8 +28,6 @@ const els = {
   addForms: [...document.querySelectorAll('.add-form')],
   weekLabel: document.getElementById('week-label'),
   weekCalendar: document.getElementById('week-calendar'),
-  weekPrev: document.getElementById('week-prev'),
-  weekNext: document.getElementById('week-next'),
   monthOpen: document.getElementById('month-open'),
   monthSheet: document.getElementById('month-sheet'),
   monthClose: document.getElementById('month-close'),
@@ -172,35 +168,122 @@ function selectDay(key) {
   if (els.monthSheet.open) els.monthSheet.close();
 }
 
-/** The week around the day on screen, Sunday first. */
-function renderWeekStrip() {
-  const days = weekTotals(selected, ledger);
-  const today = todayKey();
-  els.weekLabel.textContent = `${dayMonth(days[0].key)} – ${dayMonth(days[6].key)}`;
+/**
+ * How many weeks the strip draws, as pages. Odd, so the week around the day on
+ * screen is the middle page and there is room to swipe either way.
+ */
+const WEEK_PAGES = 9;
+const WEEK_MIDDLE = (WEEK_PAGES - 1) / 2;
 
-  const cells = document.createDocumentFragment();
-  for (const day of days) cells.append(calendarCell(day, today));
+// The Sunday the strip's middle page starts on. The strip is redrawn around the
+// day on screen, so this is that day's week, and a swipe is measured from it.
+let stripStart = '';
+
+/** The weeks around the day on screen, a page each, Sunday first. */
+function renderWeekStrip() {
+  const today = todayKey();
+  stripStart = addDays(selected, -weekdayOf(selected));
+
+  const pages = document.createDocumentFragment();
+  for (let page = 0; page < WEEK_PAGES; page += 1) {
+    const week = document.createElement('div');
+    week.className = 'week-page';
+    for (const day of weekTotals(addDays(stripStart, (page - WEEK_MIDDLE) * 7), ledger)) {
+      week.append(calendarCell(day, today));
+    }
+    pages.append(week);
+  }
+
+  els.weekLabel.textContent = `${dayMonth(stripStart)} – ${dayMonth(addDays(stripStart, 6))}`;
   els.weekCalendar.textContent = '';
-  els.weekCalendar.append(cells);
+  els.weekCalendar.append(pages);
+
+  // Redrawn from its first page, the strip is put back with the day on screen in the middle.
+  const width = els.weekCalendar.clientWidth;
+  if (width) els.weekCalendar.scrollLeft = WEEK_MIDDLE * width;
 }
 
-function renderCalendar() {
-  const days = monthTotals(view.year, view.month, ledger);
-  const today = todayKey();
-  const leading = weekdayOf(dayKeyOf(view.year, view.month, 1));
-  els.monthLabel.textContent = new Date(view.year, view.month - 1, 1)
-    .toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+/**
+ * A swipe has come to rest: the page left on screen becomes the week the whole
+ * screen is about, and the day moves by whole weeks so it keeps its weekday.
+ */
+function settleWeekScroll() {
+  const width = els.weekCalendar.clientWidth;
+  if (!width) return;
+  const offset = Math.round(els.weekCalendar.scrollLeft / width) - WEEK_MIDDLE;
+  if (offset === 0) return;
+  selectDay(addDays(stripStart, offset * 7 + weekdayOf(selected)));
+}
 
-  const cells = document.createDocumentFragment();
-  for (let i = 0; i < leading; i += 1) {
-    const blank = document.createElement('span');
-    blank.className = 'cal-cell blank';
-    cells.append(blank);
+/**
+ * How many months the month sheet draws, as pages. Odd, so the month on screen
+ * is the middle page and there is room to scroll either way.
+ */
+const MONTH_PAGES = 7;
+const MONTH_MIDDLE = (MONTH_PAGES - 1) / 2;
+
+// The month the pages were drawn around, which is the middle one. A scroll is
+// measured from it, so it is not the same as `view`: that follows the top page.
+let monthAnchor = { year: 0, month: 0 };
+
+/** The month `offset` months away from `from`, either being 1-12. */
+function monthFrom(from, offset) {
+  return {
+    year: from.year + Math.floor((from.month - 1 + offset) / 12),
+    month: ((from.month - 1 + offset) % 12 + 12) % 12 + 1,
+  };
+}
+
+/** "December 2026" for a month counted 1-12. */
+function monthName(year, month) {
+  return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+/** The months around the one on screen, a page each, the month on screen in the middle. */
+function renderCalendar() {
+  // The months live in the sheet and nowhere else, so a redraw with it closed is
+  // work nobody sees: seven months of a ledger that can be long.
+  if (!els.monthSheet.open) return;
+
+  const today = todayKey();
+  monthAnchor = { year: view.year, month: view.month };
+  els.monthLabel.textContent = monthName(view.year, view.month);
+
+  const pages = document.createDocumentFragment();
+  for (let page = 0; page < MONTH_PAGES; page += 1) {
+    const month = monthFrom(monthAnchor, page - MONTH_MIDDLE);
+
+    const grid = document.createElement('div');
+    grid.className = 'month-page';
+    grid.setAttribute('aria-label', monthName(month.year, month.month));
+
+    const leading = weekdayOf(dayKeyOf(month.year, month.month, 1));
+    for (let i = 0; i < leading; i += 1) {
+      const blank = document.createElement('span');
+      blank.className = 'cal-cell blank';
+      grid.append(blank);
+    }
+    for (const day of monthTotals(month.year, month.month, ledger)) grid.append(calendarCell(day, today));
+    pages.append(grid);
   }
-  for (const day of days) cells.append(calendarCell(day, today));
 
   els.calendar.textContent = '';
-  els.calendar.append(cells);
+  els.calendar.append(pages);
+
+  // Redrawn from its first page, the sheet is put back with the month on screen in the middle.
+  const middle = els.calendar.children[MONTH_MIDDLE];
+  if (middle) els.calendar.scrollTop = middle.offsetTop;
+}
+
+/** Which page is at the top of the month sheet, counted from the middle one. */
+function monthOffsetOnScreen() {
+  let best = 0;
+  let nearest = Infinity;
+  for (const [index, page] of [...els.calendar.children].entries()) {
+    const distance = Math.abs(page.offsetTop - els.calendar.scrollTop);
+    if (distance < nearest) { nearest = distance; best = index; }
+  }
+  return best - MONTH_MIDDLE;
 }
 
 /** The day's rows, grouped: money in first, then money out, each with its own subtotal. */
@@ -565,12 +648,26 @@ function amountsEditor(row) {
   return panel;
 }
 
-els.weekPrev.addEventListener('click', () => { selectDay(addDays(selected, -7)); });
-els.weekNext.addEventListener('click', () => { selectDay(addDays(selected, 7)); });
+// A swipe of the week: the label follows the pages as they pass, and the day
+// moves once the strip comes to rest.
+let weekScrollTimer = 0;
+
+els.weekCalendar.addEventListener('scroll', () => {
+  const width = els.weekCalendar.clientWidth;
+  if (width) {
+    const page = Math.round(els.weekCalendar.scrollLeft / width);
+    const sunday = addDays(stripStart, (page - WEEK_MIDDLE) * 7);
+    els.weekLabel.textContent = `${dayMonth(sunday)} – ${dayMonth(addDays(sunday, 6))}`;
+  }
+
+  clearTimeout(weekScrollTimer);
+  weekScrollTimer = setTimeout(settleWeekScroll, 160);
+}, { passive: true });
 
 els.monthOpen.addEventListener('click', () => {
-  renderCalendar();
+  // Open first: the months are centred on the one on screen, and that needs a sheet with a height.
   els.monthSheet.showModal();
+  renderCalendar();
 });
 
 els.monthClose.addEventListener('click', () => { els.monthSheet.close(); });
@@ -722,15 +819,15 @@ els.addOpen.addEventListener('click', () => { openAdd('expense'); });
 els.incomeOpen.addEventListener('click', () => { openAdd('income'); });
 els.addClose.addEventListener('click', () => { closeAdd(); });
 
-els.monthPrev.addEventListener('click', () => {
-  view = view.month === 1 ? { year: view.year - 1, month: 12 } : { year: view.year, month: view.month - 1 };
-  renderCalendar();
-});
-
-els.monthNext.addEventListener('click', () => {
-  view = view.month === 12 ? { year: view.year + 1, month: 1 } : { year: view.year, month: view.month + 1 };
-  renderCalendar();
-});
+// The months are scrolled through rather than stepped between: the heading
+// follows the month at the top as they pass, and that month becomes the one the
+// sheet is about, so it opens there next time. The pages are drawn around the
+// month it opened on and are not redrawn on the way, so nothing shifts under
+// the finger.
+els.calendar.addEventListener('scroll', () => {
+  view = monthFrom(monthAnchor, monthOffsetOnScreen());
+  els.monthLabel.textContent = monthName(view.year, view.month);
+}, { passive: true });
 
 /* ---------------------------------------------------------------------- *
  * Income

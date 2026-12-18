@@ -384,25 +384,7 @@ body::after {
 
 /* ---- the month ---- */
 
-.month-nav { display: flex; gap: 6px; }
-.nav {
-  width: 36px;
-  height: 30px;
-  margin-bottom: 10px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--ink-2);
-  font-family: inherit;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  box-shadow: var(--control-ring);
-}
-.nav:active { background: var(--amber-soft); }
-
-.weekdays, .calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .weekdays { margin-bottom: 2px; }
 .weekdays span {
   text-align: center;
@@ -919,9 +901,62 @@ body::after {
 /* ---- the week ---- */
 
 .week-tools { display: flex; align-items: center; gap: 6px; }
-.week-tools .nav { margin-bottom: 0; }
 .week-tools .link-button { margin: 0; }
-.calendar.week .cal-cell { min-height: 52px; }
+
+/* The weeks are pages to swipe through rather than buttons to press: one page
+   per week, wide as the card, snapping so a swipe always comes to rest with a
+   whole week on screen. No scrollbar: the strip itself is the control. */
+.week-strip {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.week-strip::-webkit-scrollbar { display: none; }
+.week-page {
+  flex: 0 0 100%;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  scroll-snap-align: start;
+}
+.week-strip .cal-cell { min-height: 52px; }
+
+/* ---- the month sheet ---- */
+
+/* The months stack, a page each, and they scroll under the heading: no
+   scrollbar, since the calendar itself is the control, and no CSS snapping —
+   a month is shorter than the strip, so snapping to each page's start could not
+   reach the last one. The script reads which month is at the top instead. */
+.month-strip {
+  /* Positioned, so a page's offsetTop is its distance down the strip itself:
+     that is the number the script scrolls to and reads back. */
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  /* A month of six rows, with the top of the next showing, so the calendar says
+     there is more of it. Without a cap the sheet would grow to fill the screen. */
+  max-height: min(340px, 52vh);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.month-strip::-webkit-scrollbar { display: none; }
+.month-page {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding-bottom: 16px;
+}
+/* The heading and the weekdays hold still while the months pass under them. */
+#month-sheet .panel-head,
+#month-sheet .weekdays { flex: none; }
+#month-sheet .panel-inner { overflow: hidden; }
 
 /* ---- the sheets ---- */
 
