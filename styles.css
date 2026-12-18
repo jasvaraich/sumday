@@ -1213,6 +1213,27 @@ body::after {
 .panel-head { align-items: center; margin-bottom: 14px; }
 .panel-head .label { margin: 0; }
 .panel-head .link-button { margin: 0; }
+.sheet-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px -10px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 27px;
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sheet-close:active { background: var(--amber-soft); color: var(--ink); }
 .panel-body { overflow-y: auto; padding-bottom: 4px; }
 .panel-foot {
   display: flex;

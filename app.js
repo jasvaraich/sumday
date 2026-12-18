@@ -367,7 +367,7 @@ const SEARCH_MONTHS = {
 
 /** The name a result is shown by, in the ledger's own words. */
 function searchNameOf(match) {
-  const entry = match.entry;
+  const entry = match.entry || {};
   if (match.kind === 'income') return entry.label || 'Income';
   if (match.kind === 'spread') return entry.label || 'Spread expense';
   return entry.merchant || 'No merchant read';
@@ -375,9 +375,10 @@ function searchNameOf(match) {
 
 /** The words searched, without the fallback a result is shown with. */
 function searchTextOf(match) {
+  const entry = match.entry || {};
   return match.kind === 'transaction'
-    ? (match.entry.merchant || '')
-    : (match.entry.label || '');
+    ? (entry.merchant || '')
+    : (entry.label || '');
 }
 
 /** The key the day rows and a result share, for finding the row again. */
@@ -395,20 +396,26 @@ function searchable(text) {
 /** The last day an entry belongs to: its one day, or the end of its spread. */
 function searchLastDay(match) {
   if (typeof match.lastDay === 'string') return match.lastDay;
-  if (match.kind === 'transaction') return match.entry.date;
-  const days = Math.max(1, Math.round(Number(match.entry.coversDays) || 1));
-  return addDays(match.entry.startsOn, days - 1);
+  const entry = match.entry || {};
+  if (match.kind === 'transaction') return String(entry.date || '');
+  const start = String(entry.startsOn || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return start;
+  const days = Math.max(1, Math.round(Number(entry.coversDays) || 1));
+  return addDays(start, days - 1);
 }
 
 /** The day an entry starts on. */
 function searchFirstDay(match) {
   if (typeof match.firstDay === 'string') return match.firstDay;
-  return match.kind === 'transaction' ? match.entry.date : match.entry.startsOn;
+  const entry = match.entry || {};
+  return match.kind === 'transaction' ? String(entry.date || '') : String(entry.startsOn || '');
 }
 
 /** "Dec 18, 2026" for a result, with the year since search looks at all time. */
 function searchDayLabel(key) {
-  return dateOf(key).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  const text = String(key || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return 'No day';
+  return dateOf(text).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 /** The entry's date, or the span it covers, for the result's second line. */
@@ -421,11 +428,14 @@ function searchWhen(match) {
 /** What the ledger counts for this entry: your part, or the whole amount. */
 function searchAmountOf(match) {
   if (Number.isInteger(match.countedCents)) return match.countedCents;
-  return match.kind === 'transaction' ? shareOf(match.entry) : Math.round(match.entry.amountCents);
+  const entry = match.entry || {};
+  if (match.kind === 'transaction') return shareOf(entry);
+  const amount = Math.round(entry.amountCents);
+  return Number.isFinite(amount) ? amount : 0;
 }
 
 function searchCurrencyOf(match) {
-  return match.kind === 'transaction' && match.entry.currencyCode
+  return match.kind === 'transaction' && match.entry && match.entry.currencyCode
     ? match.entry.currencyCode
     : currency();
 }
@@ -728,9 +738,15 @@ function entryMatchesTerms(match, terms) {
 
 function allSearchEntries() {
   const matches = [];
-  for (const row of ledger.transactions) matches.push({ kind: 'transaction', entry: row });
-  for (const spread of ledger.spreads) matches.push({ kind: 'spread', entry: spread });
-  for (const income of ledger.incomes) matches.push({ kind: 'income', entry: income });
+  for (const row of ledger.transactions || []) {
+    if (row && typeof row === 'object') matches.push({ kind: 'transaction', entry: row });
+  }
+  for (const spread of ledger.spreads || []) {
+    if (spread && typeof spread === 'object') matches.push({ kind: 'spread', entry: spread });
+  }
+  for (const income of ledger.incomes || []) {
+    if (income && typeof income === 'object') matches.push({ kind: 'income', entry: income });
+  }
   return matches;
 }
 
@@ -1229,7 +1245,11 @@ els.searchSheet.addEventListener('close', () => {
   els.filterOpen.setAttribute('aria-expanded', 'false');
   if (els.filterSheet.open) els.filterSheet.close();
 });
-els.searchInput.addEventListener('input', renderSearch);
+// iOS can replace search text through autocorrect or the keyboard's own search
+// action without the same input event; every route redraws the same results.
+for (const eventName of ['input', 'change', 'search', 'keyup', 'compositionend']) {
+  els.searchInput.addEventListener(eventName, renderSearch);
+}
 
 els.filterOpen.addEventListener('click', () => {
   renderFilterState();
