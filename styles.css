@@ -1130,10 +1130,10 @@ body::after {
 
 /* ---- vault ---- */
 
-#vault-form { display: grid; gap: 10px; margin: 0; }
+#ai-form, #vault-form { display: grid; gap: 10px; margin: 0; }
 #vault-connected .vault-links { display: flex; gap: 16px; margin: 6px 0 0; }
 #vault-connected .vault-links .link-button { margin: 0; }
-#vault-status:empty { display: none; }
+#ai-status:empty, #vault-status:empty { display: none; }
 
 /* ---- what was read ---- */
 

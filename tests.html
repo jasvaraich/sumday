@@ -136,6 +136,7 @@
   import { dayTotals, incomeShare, expenseShare, periodDays, weekTotals, mergeTransactions, recordedMatches, addDays, withShare, MANUAL_DATE_SOURCE } from './ledger.js';
   import { addManualTransaction, setAmounts, addIncome, updateIncome, addSpread, updateSpread, removeSpread } from './storage.js';
   import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
+  import { aiSettings, DEFAULT_AI_MODEL } from './ai.js';
   import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
   import { sampleField } from './field.js';
   import {
@@ -518,6 +519,28 @@
     return JSON.parse(round).transactions[0].merchant === 'Café Olé'
       ? true
       : 'the merchant name came back wrong';
+  });
+
+  check('an AI key is trimmed in words, and an empty model takes the free one', () => {
+    const key = 'sk-or-v1-test-key-not-a-real-key';
+    const settings = aiSettings({ key: `  ${key}  `, model: '' });
+    if (settings.key !== key) return 'the key was not trimmed';
+    if (settings.model !== DEFAULT_AI_MODEL) return `model is "${settings.model}"`;
+
+    const accepted = [];
+    for (const input of [
+      { key: '', model: '' },
+      { key: 'short', model: '' },
+      { key, model: 'two words' },
+    ]) {
+      try {
+        aiSettings(input);
+        accepted.push(JSON.stringify(input));
+      } catch (error) {
+        // Refused, which is what should happen.
+      }
+    }
+    return accepted.length === 0 ? true : `accepted ${accepted.join(' | ')}`;
   });
 
   /* ---- the field: the colours a wallpaper photo gives the day look ---- */

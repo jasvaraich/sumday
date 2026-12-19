@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=39">
+<link rel="stylesheet" href="styles.css?v=40">
 </head>
 <body>
 <div class="sheet">
@@ -69,6 +69,26 @@
   </section>
 
   <section class="card">
+    <h2 class="label">AI</h2>
+    <p class="hint">Optional. The AI parts use a free OpenRouter model: paste a key from openrouter.ai/keys and the model id to ask. The key stays on this phone.</p>
+
+    <form id="ai-form">
+      <div class="field">
+        <label for="ai-key">Key</label>
+        <input id="ai-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="sk-or-v1-…">
+      </div>
+      <div class="field">
+        <label for="ai-model">Model</label>
+        <input id="ai-model" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="google/gemma-4-31b-it:free">
+      </div>
+      <button type="submit" class="block-button">Check</button>
+    </form>
+
+    <p class="status" id="ai-status" role="status" aria-live="polite"></p>
+    <p class="footnote">The key and the model stay on this phone and never go into a backup file or the vault. Nothing is sent until you tap Check, and then only one tiny prompt goes to OpenRouter.</p>
+  </section>
+
+  <section class="card">
     <h2 class="label">Look</h2>
     <p class="hint">By day the panels are glass, and glass shows the field under it. Your own wallpaper can be that field: pick the picture once, and the app takes the few colours in it.</p>
 
@@ -89,6 +109,6 @@
   </footer>
 </div>
 
-<script type="module" src="data.js?v=7"></script>
+<script type="module" src="data.js?v=8"></script>
 </body>
 </html>

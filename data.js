@@ -8,10 +8,11 @@
  */
 
 import { dayKey, isLedgerEmpty } from './ledger.js';
-import { loadLedger, saveLedger, loadVault, saveVault, forgetVault, loadField, saveField, forgetField } from './storage.js';
+import { loadLedger, saveLedger, loadVault, saveVault, forgetVault, loadField, saveField, forgetField, loadAi, saveAi } from './storage.js';
 import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBackup, restoredMessage } from './backup.js';
 import { vaultSettings, vaultRead, vaultWrite } from './vault.js';
 import { sampleField } from './field.js';
+import { aiSettings, aiCheck, DEFAULT_AI_MODEL } from './ai.js';
 
 const els = {
   copyTransactions: document.getElementById('copy-transactions'),
@@ -35,11 +36,16 @@ const els = {
   fieldClear: document.getElementById('field-clear'),
   fieldStatus: document.getElementById('field-status'),
   fieldSwatches: document.getElementById('field-swatches'),
+  aiForm: document.getElementById('ai-form'),
+  aiKey: document.getElementById('ai-key'),
+  aiModel: document.getElementById('ai-model'),
+  aiStatus: document.getElementById('ai-status'),
 };
 
 let ledger = loadLedger();
 let vault = loadVault();
 let fieldColours = loadField();
+let ai = loadAi();
 let vaultFormOpen = false;
 
 function todayKey() {
@@ -259,6 +265,49 @@ els.vaultForget.addEventListener('click', () => {
   vaultFormOpen = false;
   renderVault();
   setVaultStatus('Forgotten on this phone. The copy on GitHub is untouched.', '');
+});
+
+/* ---------------------------------------------------------------------- *
+ * AI
+ * ---------------------------------------------------------------------- */
+
+function setAiStatus(text, tone) {
+  els.aiStatus.textContent = text;
+  if (tone) els.aiStatus.dataset.tone = tone;
+  else delete els.aiStatus.dataset.tone;
+}
+
+// A saved key comes back into the field; with none saved the free model's id
+// is filled in so only the key has to be pasted.
+els.aiModel.value = ai && ai.model ? ai.model : DEFAULT_AI_MODEL;
+if (ai) els.aiKey.value = ai.key;
+
+els.aiForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+
+  let settings;
+  try {
+    settings = aiSettings({ key: els.aiKey.value, model: els.aiModel.value });
+  } catch (error) {
+    setAiStatus(messageOf(error), 'error');
+    return;
+  }
+  els.aiKey.value = settings.key;
+  els.aiModel.value = settings.model;
+
+  if (!saveAi(settings)) {
+    setAiStatus('This browser would not keep the key. Nothing is being saved on this device.', 'error');
+    return;
+  }
+  ai = settings;
+
+  setAiStatus('Checking the model…', '');
+  try {
+    await aiCheck(settings);
+    setAiStatus('Model answered', 'done');
+  } catch (error) {
+    setAiStatus(messageOf(error), 'error');
+  }
 });
 
 /* ---------------------------------------------------------------------- *

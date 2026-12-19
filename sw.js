@@ -14,7 +14,7 @@
  * page once through its controllerchange listener.
  */
 
-const CACHE = 'sumday-shell-v41';
+const CACHE = 'sumday-shell-v42';
 
 /** The reader's engine, precached so the script tag is there offline too. */
 const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
@@ -27,13 +27,14 @@ const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.m
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=39',
+  './styles.css?v=40',
   './app.js?v=38',
   './data.html',
-  './data.js?v=7',
+  './data.js?v=8',
   './field.js',
   './parser.js',
   './ledger.js',
+  './ai.js',
   './account.js',
   './storage.js',
   './backup.js',
