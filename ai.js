@@ -20,6 +20,12 @@ const MAX_TOKENS = 120;
 /** A free OpenRouter model — the one the field starts with until it is changed. */
 export const DEFAULT_AI_MODEL = 'google/gemma-4-31b-it:free';
 
+/** The Free Models Router: a free id that fans out across free models. */
+const FREE_ROUTER = 'openrouter/free';
+
+/** Another free model, one that answers without thinking aloud, tried when one is busy. */
+const FALLBACK_AI_MODEL = 'google/gemma-4-26b-a4b-it:free';
+
 /**
  * Settings from what was typed: the key and the model id, trimmed. An empty
  * model takes the free default. Throws a TypeError saying what is wrong, in
@@ -57,8 +63,25 @@ export function aiSettings(input = {}) {
  */
 export async function aiAsk(settings, system, message, options = {}) {
   const maxTokens = Math.max(1, Math.round(Number(options.maxTokens) || MAX_TOKENS));
+  const model = String(settings && settings.model ? settings.model : DEFAULT_AI_MODEL);
+
+  try {
+    return await askModel(settings, model, system, message, maxTokens);
+  } catch (error) {
+    // A free model can be at capacity while another free model answers, as the
+    // rate limits are per model. A daily or minute limit covers the whole
+    // account, so trying again would only spend another request for nothing.
+    if (error && error.busy && (model.endsWith(':free') || model === FREE_ROUTER)) {
+      const next = model === FALLBACK_AI_MODEL ? DEFAULT_AI_MODEL : FALLBACK_AI_MODEL;
+      if (next !== model) return askModel(settings, next, system, message, maxTokens);
+    }
+    throw error;
+  }
+}
+
+async function askModel(settings, model, system, message, maxTokens) {
   const body = {
-    model: String(settings && settings.model ? settings.model : DEFAULT_AI_MODEL),
+    model,
     messages: [
       { role: 'system', content: String(system || '') },
       { role: 'user', content: String(message || '') },
@@ -89,7 +112,7 @@ export async function aiAsk(settings, system, message, options = {}) {
     clearTimeout(timer);
   }
 
-  if (!response.ok) throw errorFor(response);
+  if (!response.ok) throw await errorFor(response);
 
   let data;
   try {
@@ -134,7 +157,7 @@ function textOf(content) {
     .trim();
 }
 
-function errorFor(response) {
+async function errorFor(response) {
   if (response.status === 401) {
     return new TypeError('OpenRouter refused that key. Check it is right, and that it has not been revoked.');
   }
@@ -148,10 +171,41 @@ function errorFor(response) {
     return new TypeError('OpenRouter cannot find that model id, or it is not free. Check the id on openrouter.ai.');
   }
   if (response.status === 429) {
-    return new TypeError('The free model is busy right now. Wait a moment and try again.');
+    const said = await errorSaid(response);
+    if (/per[- ]day/i.test(said)) {
+      return new TypeError(freeDayMessage(response));
+    }
+    if (/per[- ]min/i.test(said)) {
+      return new TypeError('The free model allows 20 requests a minute. Wait a minute and try again.');
+    }
+    const error = new TypeError('The free model is busy right now. Wait a moment and try again.');
+    error.busy = true;
+    return error;
   }
   if (response.status >= 500) {
     return new TypeError('The model is not answering right now. Try again in a moment.');
   }
   return new TypeError(`OpenRouter said ${response.status}.`);
+}
+
+/** What the service said in its error reply, when the reply was JSON at all. */
+async function errorSaid(response) {
+  try {
+    const data = await response.json();
+    if (data && data.error && data.error.message) return String(data.error.message);
+  } catch (error) {
+    // A reply that is not JSON tells us no more than the status did.
+  }
+  return '';
+}
+
+/** When the day's free requests are used up, say when they come back. */
+function freeDayMessage(response) {
+  const reset = Number(response.headers.get('x-ratelimit-reset'));
+  if (Number.isFinite(reset) && reset > 0) {
+    const at = reset > 1e12 ? reset : reset * 1000;
+    const when = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return `The free requests for today are used up. They reset at ${when}.`;
+  }
+  return 'The free requests for today are used up. They reset at midnight UTC.';
 }

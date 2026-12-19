@@ -94,6 +94,69 @@ test('a reply sent as parts is joined into one line', async () => {
   }
 });
 
+test('a busy free model is tried again on another free model', async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    models.push(body.model);
+    if (models.length === 1) {
+      return jsonResponse({ error: { message: 'Provider returned error' } }, 429);
+    }
+    return jsonResponse({ choices: [{ message: { content: 'OK' } }] });
+  };
+  let reply;
+  try {
+    reply = await aiCheck({ key: KEY, model: DEFAULT_AI_MODEL });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(reply, 'OK');
+  assert.deepEqual(models, [DEFAULT_AI_MODEL, 'google/gemma-4-26b-a4b-it:free']);
+});
+
+test("the day's free requests are used up, and no second one is spent on a retry", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return jsonResponse({ error: { message: 'Rate limit exceeded: free-models-per-day' } }, 429);
+  };
+  try {
+    await assert.rejects(
+      () => aiAsk({ key: KEY, model: DEFAULT_AI_MODEL }, 'Be brief.', 'Reply with OK.'),
+      /used up/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls, 1);
+});
+
+test('the per-minute limit and a paid model each say the plain reason', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => jsonResponse({ error: { message: 'Rate limit exceeded: free-models-per-min' } }, 429);
+    await assert.rejects(
+      () => aiAsk({ key: KEY, model: DEFAULT_AI_MODEL }, 'Be brief.', 'Reply with OK.'),
+      /wait a minute/i,
+    );
+
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return jsonResponse({}, 429);
+    };
+    await assert.rejects(
+      () => aiAsk({ key: KEY, model: 'google/gemma-4-31b-it' }, 'Be brief.', 'Reply with OK.'),
+      /busy/i,
+    );
+    assert.equal(calls, 1, 'a paid model is not swapped for a free one');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('a refused key, a busy model and no signal each come back as one plain sentence', async () => {
   const original = globalThis.fetch;
   const settings = { key: KEY, model: DEFAULT_AI_MODEL };
