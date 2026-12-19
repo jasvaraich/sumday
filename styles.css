@@ -763,6 +763,8 @@ body::after {
 
 #search-results {
   display: grid;
+  align-content: start;
+  grid-auto-rows: max-content;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
 }
 .search-result {
