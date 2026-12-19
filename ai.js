@@ -23,8 +23,15 @@ export const DEFAULT_AI_MODEL = 'google/gemma-4-31b-it:free';
 /** The Free Models Router: a free id that fans out across free models. */
 const FREE_ROUTER = 'openrouter/free';
 
-/** Another free model, one that answers without thinking aloud, tried when one is busy. */
-const FALLBACK_AI_MODEL = 'google/gemma-4-26b-a4b-it:free';
+/**
+ * Other free models, tried in order when the one asked for is busy. Every id
+ * here is free on OpenRouter, so a fallback can never cost credits.
+ */
+const FALLBACK_AI_MODELS = [
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'openrouter/free',
+];
 
 /**
  * Settings from what was typed: the key and the model id, trimmed. An empty
@@ -68,15 +75,28 @@ export async function aiAsk(settings, system, message, options = {}) {
   try {
     return await askModel(settings, model, system, message, maxTokens);
   } catch (error) {
-    // A free model can be at capacity while another free model answers, as the
-    // rate limits are per model. A daily or minute limit covers the whole
-    // account, so trying again would only spend another request for nothing.
-    if (error && error.busy && (model.endsWith(':free') || model === FREE_ROUTER)) {
-      const next = model === FALLBACK_AI_MODEL ? DEFAULT_AI_MODEL : FALLBACK_AI_MODEL;
-      if (next !== model) return askModel(settings, next, system, message, maxTokens);
+    if (!error || !error.busy || !isFreeModel(model)) throw error;
+
+    // A busy free model is one model's capacity, not the account's: the free
+    // limits are per model. Try each other free model once, in order, before
+    // saying none of them would answer. A daily or minute limit covers the
+    // whole account, and comes back without the busy mark, so it is reported
+    // as it is and no request is spent on a retry.
+    for (const next of FALLBACK_AI_MODELS) {
+      if (next === model) continue;
+      try {
+        return await askModel(settings, next, system, message, maxTokens);
+      } catch (again) {
+        if (!again || !again.busy) throw again;
+      }
     }
-    throw error;
+    throw new TypeError('The free models are busy right now. Wait a moment and try again.');
   }
+}
+
+/** True for a model id that OpenRouter serves at no cost. */
+function isFreeModel(model) {
+  return model.endsWith(':free') || model === FREE_ROUTER;
 }
 
 async function askModel(settings, model, system, message, maxTokens) {
@@ -127,7 +147,9 @@ async function askModel(settings, model, system, message, maxTokens) {
   }
 
   const answer = data && data.choices && data.choices[0] && data.choices[0].message;
-  const content = answer ? textOf(answer.content) : '';
+  // A model that thinks aloud may spend its whole budget on reasoning and send
+  // no content; the reasoning is still the model's words, so it counts.
+  const content = answer ? (textOf(answer.content) || textOf(answer.reasoning)) : '';
   if (!content) throw new TypeError('The model answered with nothing. Try again.');
   return content;
 }
@@ -172,11 +194,15 @@ async function errorFor(response) {
   }
   if (response.status === 429) {
     const said = await errorSaid(response);
-    if (/per[- ]day/i.test(said)) {
-      return new TypeError(freeDayMessage(response));
-    }
-    if (/per[- ]min/i.test(said)) {
+    if (/per[- ]min|per minute/i.test(said)) {
       return new TypeError('The free model allows 20 requests a minute. Wait a minute and try again.');
+    }
+    // A free-model limit header comes only from OpenRouter's own free-model
+    // limits; a reset an hour away is the day's limit, one a minute away is
+    // the minute's, which the words above already answered.
+    const at = resetTime(response);
+    if (/per[- ]day|daily/i.test(said) || (at > 0 && at - Date.now() > 5 * 60 * 1000)) {
+      return new TypeError(freeDayMessage(at));
     }
     const error = new TypeError('The free model is busy right now. Wait a moment and try again.');
     error.busy = true;
@@ -199,11 +225,16 @@ async function errorSaid(response) {
   return '';
 }
 
-/** When the day's free requests are used up, say when they come back. */
-function freeDayMessage(response) {
+/** The instant a free-model limit resets, in milliseconds, or 0 when not given. */
+function resetTime(response) {
   const reset = Number(response.headers.get('x-ratelimit-reset'));
-  if (Number.isFinite(reset) && reset > 0) {
-    const at = reset > 1e12 ? reset : reset * 1000;
+  if (!Number.isFinite(reset) || reset <= 0) return 0;
+  return reset > 1e12 ? reset : reset * 1000;
+}
+
+/** When the day's free requests are used up, say when they come back. */
+function freeDayMessage(at) {
+  if (at > 0) {
     const when = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     return `The free requests for today are used up. They reset at ${when}.`;
   }

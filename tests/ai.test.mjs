@@ -115,6 +115,66 @@ test('a busy free model is tried again on another free model', async () => {
   assert.deepEqual(models, [DEFAULT_AI_MODEL, 'google/gemma-4-26b-a4b-it:free']);
 });
 
+test('when every free model is busy, each is tried once and the reason says so', async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return jsonResponse({ error: { message: 'Provider returned error' } }, 429);
+  };
+  try {
+    await assert.rejects(
+      () => aiCheck({ key: KEY, model: DEFAULT_AI_MODEL }),
+      /free models are busy/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(models, [
+    DEFAULT_AI_MODEL,
+    'google/gemma-4-26b-a4b-it:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'openrouter/free',
+  ]);
+});
+
+test('a reply that only reasoned is still words back', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{ message: { content: '', reasoning: 'OK' } }],
+  });
+  try {
+    assert.equal(await aiCheck({ key: KEY, model: DEFAULT_AI_MODEL }), 'OK');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('a free-model limit whose reset is an hour away names the day', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ error: { message: 'Rate limit exceeded' } }), {
+      status: 429,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-RateLimit-Limit': '50',
+        'X-RateLimit-Reset': String(Date.now() + 60 * 60 * 1000),
+      },
+    });
+  };
+  try {
+    await assert.rejects(
+      () => aiAsk({ key: KEY, model: DEFAULT_AI_MODEL }, 'Be brief.', 'Reply with OK.'),
+      /used up/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls, 1);
+});
+
 test("the day's free requests are used up, and no second one is spent on a retry", async () => {
   const original = globalThis.fetch;
   let calls = 0;

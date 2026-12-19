@@ -458,3 +458,20 @@ if (vault) {
 if (!saveLedger(ledger)) {
   els.storageNote.textContent = 'This browser will not keep data for this site, so nothing is remembered. Try a normal (not private) window.';
 }
+
+/* ---------------------------------------------------------------------- *
+ * Offline
+ * ---------------------------------------------------------------------- */
+
+// The Data page lives in the same worker's snapshot as the app, so it registers
+// the worker itself too: a new build reaches this page without the app opening
+// first. A browser without a worker still runs the page, only not offline.
+if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) window.location.reload();
+  });
+
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
