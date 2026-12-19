@@ -19,6 +19,7 @@ import { newId, accountIdOf } from './account.js';
 const KEY = 'sumday.v1';
 const VAULT_KEY = 'sumday.vault.v1';
 const FIELD_KEY = 'sumday.field.v1';
+const AI_KEY = 'sumday.ai.v1';
 const VERSION = 1;
 
 /** What a colour from a picture has to look like to be kept. */
@@ -312,6 +313,48 @@ export function saveField(field) {
 export function forgetField() {
   try {
     localStorage.removeItem(FIELD_KEY);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+
+/* ------------------------------------------------------------------------- *
+ * The AI's key and model, kept apart from the ledger as well
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The AI settings — a free OpenRouter key and the model id to use — live under
+ * their own key, never inside the ledger document, so a backup file or the
+ * vault never carries the key and a restore never writes over it.
+ *
+ * @returns {{key: string, model: string}|null}
+ */
+export function loadAi() {
+  try {
+    const raw = localStorage.getItem(AI_KEY);
+    if (!raw) return null;
+    const stored = JSON.parse(raw);
+    if (!stored || typeof stored !== 'object') return null;
+    const { key, model } = stored;
+    if (typeof key !== 'string' || !key) return null;
+    return {
+      key,
+      model: typeof model === 'string' ? model : '',
+    };
+  } catch (error) {
+    return null;
+  }
+}
+
+/** @returns {boolean} true when the settings were written. */
+export function saveAi(settings) {
+  try {
+    localStorage.setItem(AI_KEY, JSON.stringify({
+      key: settings.key,
+      model: settings.model,
+    }));
     return true;
   } catch (error) {
     return false;
