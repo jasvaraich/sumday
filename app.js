@@ -1725,11 +1725,21 @@ function importField(labelText, input, id, wide = false) {
 
 function importRowElement(row, index) {
   const open = openImportRow === index;
+  const ACTION_WIDTH = 104;
+  const SWIPE_TOGGLE = 64;
   const el = document.createElement('div');
   el.className = 'import-item';
   el.dataset.index = String(index);
   if (open) el.classList.add('is-open');
   if (!row.included) el.classList.add('is-skipped');
+
+  const swipe = document.createElement('div');
+  swipe.className = 'import-swipe';
+  const surface = document.createElement('div');
+  surface.className = 'import-surface';
+  const action = document.createElement('button');
+  action.type = 'button';
+  action.className = 'import-swipe-action';
 
   const summary = document.createElement('button');
   summary.type = 'button';
@@ -1750,6 +1760,36 @@ function importRowElement(row, index) {
   chevron.textContent = '›';
   chevron.setAttribute('aria-hidden', 'true');
 
+  // Where the row sits under the finger: negative to the trailing action,
+  // positive to the leading one. A row already left out only moves right.
+  let rowOffset = 0;
+  let startOffset = 0;
+  let startX = 0;
+  let startY = 0;
+  let dragDx = 0;
+  let axis = '';
+  let pointerId = null;
+  let lastSwipeAt = 0;
+
+  const setOffset = (value, animate = true) => {
+    rowOffset = value;
+    swipe.classList.toggle('is-dragging', !animate);
+    swipe.classList.toggle('is-trailing', rowOffset < 0);
+    swipe.classList.toggle('is-leading', rowOffset > 0);
+    surface.style.transform = rowOffset ? `translateX(${rowOffset}px)` : '';
+  };
+
+  const updateAction = () => {
+    const label = row.name.trim() || 'this expense';
+    action.textContent = row.included ? 'Leave out' : 'Add back';
+    action.setAttribute(
+      'aria-label',
+      row.included
+        ? `Leave out ${label} from the import`
+        : `Add back ${label} to the import`,
+    );
+  };
+
   const currencyCode = row.currencyCode || currency();
   const updateSummary = () => {
     name.textContent = row.name.trim() || 'No merchant read';
@@ -1760,13 +1800,30 @@ function importRowElement(row, index) {
     amount.textContent = Number.isInteger(cents) && cents > 0
       ? formatAmount(cents, currencyCode)
       : 'No amount';
+    updateAction();
   };
   updateSummary();
 
   main.append(name, meta);
   summary.append(main, amount, chevron);
 
+  const setIncluded = (included) => {
+    row.included = included;
+    el.classList.toggle('is-skipped', !row.included);
+    updateSummary();
+    updateImportAddButton();
+    setOffset(0);
+  };
+
   summary.addEventListener('click', () => {
+    // A drag that ended over the summary still sends a click. It is the swipe,
+    // not a tap, and must not also open or close the editor.
+    if (Date.now() - lastSwipeAt < 400) return;
+    if (rowOffset !== 0) {
+      setOffset(0);
+      return;
+    }
+
     const opening = openImportRow !== index;
     openImportRow = opening ? index : -1;
     setImportStatus('', '');
@@ -1778,7 +1835,84 @@ function importRowElement(row, index) {
     if (summaryButton) summaryButton.focus({ preventScroll: true });
   });
 
-  el.append(summary);
+  action.addEventListener('focus', () => {
+    if (pointerId === null) setOffset(row.included ? -ACTION_WIDTH : ACTION_WIDTH);
+  });
+  action.addEventListener('click', () => {
+    setIncluded(!row.included);
+    if (document.activeElement === action) summary.focus({ preventScroll: true });
+  });
+
+  const beginSwipe = (event) => {
+    if (event.isPrimary === false) return;
+    if (event.button !== 0 && event.pointerType !== 'touch') return;
+    pointerId = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    startOffset = rowOffset;
+    dragDx = 0;
+    axis = '';
+  };
+
+  const moveSwipe = (event) => {
+    if (pointerId === null || event.pointerId !== pointerId) return;
+    const dx = event.clientX - startX;
+    const dy = event.clientY - startY;
+
+    if (!axis) {
+      if (Math.abs(dx) < 7 && Math.abs(dy) < 7) return;
+      axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (axis !== 'x') return;
+      swipe.classList.add('is-dragging');
+      try {
+        summary.setPointerCapture(pointerId);
+      } catch (error) {
+        // A synthetic pointer, or a browser without capture, still drags.
+      }
+    }
+    if (axis !== 'x') return;
+
+    event.preventDefault();
+    dragDx = dx;
+    let next = startOffset + dx;
+    if (row.included) next = Math.min(0, Math.max(-ACTION_WIDTH, next));
+    else next = Math.max(0, Math.min(ACTION_WIDTH, next));
+    setOffset(next, false);
+  };
+
+  const endSwipe = (event) => {
+    if (pointerId === null || event.pointerId !== pointerId) return;
+    const dragged = axis === 'x';
+    const moved = dragDx;
+    pointerId = null;
+    axis = '';
+    swipe.classList.remove('is-dragging');
+    if (!dragged) return;
+
+    lastSwipeAt = Date.now();
+    if (row.included ? moved <= -SWIPE_TOGGLE : moved >= SWIPE_TOGGLE) {
+      setIncluded(!row.included);
+      return;
+    }
+    if (row.included) setOffset(rowOffset <= -20 ? -ACTION_WIDTH : 0);
+    else setOffset(rowOffset >= 20 ? ACTION_WIDTH : 0);
+  };
+
+  const cancelSwipe = (event) => {
+    if (pointerId === null || event.pointerId !== pointerId) return;
+    pointerId = null;
+    axis = '';
+    setOffset(startOffset);
+  };
+
+  summary.addEventListener('pointerdown', beginSwipe);
+  summary.addEventListener('pointermove', moveSwipe, { passive: false });
+  summary.addEventListener('pointerup', endSwipe);
+  summary.addEventListener('pointercancel', cancelSwipe);
+
+  surface.append(summary);
+  swipe.append(surface, action);
+  el.append(swipe);
   if (!open) return el;
 
   const editor = document.createElement('div');
@@ -1835,22 +1969,6 @@ function importRowElement(row, index) {
   });
   const amountField = importField('Amount', amountInput, `import-amount-${index}`);
 
-  const includeLabel = document.createElement('label');
-  includeLabel.className = 'import-include';
-  const include = document.createElement('input');
-  include.type = 'checkbox';
-  include.checked = row.included;
-  include.setAttribute('aria-label', 'Add this expense');
-  const includeText = document.createElement('span');
-  includeText.textContent = 'Add this expense';
-  includeLabel.append(include, includeText);
-  include.addEventListener('change', () => {
-    row.included = include.checked;
-    el.classList.toggle('is-skipped', !row.included);
-    updateSummary();
-    updateImportAddButton();
-  });
-
   const doneRow = document.createElement('div');
   doneRow.className = 'import-done';
   const done = document.createElement('button');
@@ -1866,8 +1984,8 @@ function importRowElement(row, index) {
   });
   doneRow.append(done);
 
-  editor.append(nameField, dateField, amountField, includeLabel, doneRow);
-  el.append(editor);
+  editor.append(nameField, dateField, amountField, doneRow);
+  surface.append(editor);
   return el;
 }
 

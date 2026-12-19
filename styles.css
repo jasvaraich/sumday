@@ -792,9 +792,62 @@ body::after {
 .import-hint { margin-bottom: 10px; font-size: 13px; }
 .import-body { display: grid; padding-bottom: 8px; }
 
-/* A read row is a quiet day-style row until it is tapped open. */
+/* A read row is a quiet day-style row until it is tapped open, or dragged
+   sideways to leave it out or bring it back. */
 .import-item { border-top: 1px solid var(--border); }
 .import-item:first-child { border-top: 0; }
+.import-swipe {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+/* Opaque under the panel's wash, so the action stays behind the row while the
+   row moves over it. The day panel's glass is translucent; the paper beneath
+   keeps the action from showing through. */
+.import-surface {
+  position: relative;
+  z-index: 1;
+  background-color: var(--paper);
+  background-image: linear-gradient(var(--panel-fill), var(--panel-fill));
+  touch-action: pan-y;
+  transition: transform 180ms ease;
+  will-change: transform;
+}
+.import-swipe.is-dragging .import-surface { transition: none; }
+.import-swipe-action {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 104px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--out);
+  color: var(--paper);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.import-swipe.is-leading .import-swipe-action {
+  right: auto;
+  left: 0;
+  background: var(--in);
+}
+.import-swipe.is-trailing .import-swipe-action,
+.import-swipe.is-leading .import-swipe-action {
+  opacity: 1;
+  pointer-events: auto;
+}
 .import-summary {
   display: flex;
   align-items: baseline;
@@ -809,8 +862,13 @@ body::after {
   font-size: 16px;
   text-align: left;
   cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+.import-summary:focus-visible,
+.import-swipe-action:focus-visible { outline-offset: -2px; }
 .import-summary .txn-main { flex: 1 1 auto; min-width: 0; }
 .import-summary .txn-amount { margin-left: 0; }
 .import-chevron {
@@ -834,21 +892,6 @@ body::after {
   box-shadow: var(--control-ring);
 }
 .import-editor .import-origin { grid-column: span 2; }
-.import-include {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.import-include input {
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  accent-color: var(--amber);
-}
 .import-origin { margin: 0; font-size: 12px; color: var(--ink-3); }
 .import-done {
   grid-column: span 2;
