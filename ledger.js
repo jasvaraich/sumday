@@ -266,6 +266,43 @@ export function mergeTransactions(existing, rows) {
   };
 }
 
+/**
+ * Which rows look like something already in the ledger, before they are added.
+ *
+ * A row matches a transaction already recorded when the amount, the shop and
+ * the day all agree — loosely enough for what the reader gets wrong: a name
+ * one letter off, a cent in the amount, or a day that moved because “3 hours
+ * ago” was resolved on a different day than the last time. A day apart is only
+ * forgiven when one of the two dates came from words like that. Each recorded
+ * transaction answers for one row at most, the closest pair first, so two
+ * coffees on two days do not both look like the same recorded coffee.
+ *
+ * @param {object[]} rows           Rows waiting to be added.
+ * @param {object[]} transactions  Transactions already in the ledger.
+ * @returns {(object|null)[]} The transaction each row looks like, by index; null when it does not.
+ */
+export function recordedMatches(rows = [], transactions = []) {
+  const pairs = [];
+  rows.forEach((row, r) => {
+    transactions.forEach((transaction, t) => {
+      const closeness = matchCloseness(row, transaction);
+      if (closeness !== null) pairs.push({ r, t, closeness });
+    });
+  });
+  pairs.sort((a, b) => a.closeness - b.closeness || a.r - b.r || a.t - b.t);
+
+  const matches = new Array(rows.length).fill(null);
+  const matchedRows = new Set();
+  const matchedTransactions = new Set();
+  for (const pair of pairs) {
+    if (matchedRows.has(pair.r) || matchedTransactions.has(pair.t)) continue;
+    matchedRows.add(pair.r);
+    matchedTransactions.add(pair.t);
+    matches[pair.r] = transactions[pair.t];
+  }
+  return matches;
+}
+
 /* ------------------------------------------------------------------------- *
  * Small helpers
  * ------------------------------------------------------------------------- */
@@ -340,6 +377,111 @@ export function fingerprintFor(existing = [], row) {
   let repeat = 0;
   while (taken.has(`${base}|${repeat}`)) repeat += 1;
   return `${base}|${repeat}`;
+}
+
+const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * How close a row is to a recorded transaction: lower is closer, null when the
+ * two could not be the same purchase. Same shop and amount on the same day is
+ * 0; the same on a day apart, or two, is 1 or 2; a cent off the amount on the
+ * same day is 3; a name one letter off (or one name whole inside the other)
+ * is 4 on the day, and 5 a day apart.
+ */
+function matchCloseness(row, transaction) {
+  if (!row || !transaction) return null;
+
+  const amount = Math.round(Number(row.amountCents));
+  const recorded = Math.round(Number(transaction.amountCents));
+  if (!Number.isFinite(amount) || !Number.isFinite(recorded) || amount <= 0 || recorded <= 0) return null;
+
+  const day = String(row.date || '');
+  const otherDay = String(transaction.date || '');
+  if (!DAY_KEY_RE.test(day) || !DAY_KEY_RE.test(otherDay)) return null;
+
+  // The identity the ledger gave this row when it was imported: mergeTransactions
+  // skips it, whatever the charge was later corrected to.
+  const base = `${day}|${row.merchant}|${amount}`;
+  if (String(transaction.fingerprint || '').startsWith(`${base}|`)) return 0;
+
+  const off = Math.abs(amount - recorded);
+  if (off > 1) return null;
+
+  if (row.currencyCode && transaction.currencyCode && row.currencyCode !== transaction.currencyCode) return null;
+
+  const apart = Math.abs(dayDifference(day, otherDay));
+  if (apart > 2) return null;
+
+  const name = foldedMerchant(row.merchant);
+  const otherName = foldedMerchant(transaction.merchant);
+  if (!name || !otherName) return null;
+
+  const sameName = name === otherName;
+  const closeName = !sameName && namesLookAlike(name, otherName);
+  if (!sameName && !closeName) return null;
+
+  const drifted = isRelativeDateSource(row.dateSource)
+    || isRelativeDateSource(transaction.dateSource);
+
+  if (off === 0 && sameName) {
+    if (apart === 0) return 0;
+    return drifted ? apart : null;
+  }
+  if (off === 1 && sameName && apart === 0) return 3;
+  if (off === 0 && closeName) {
+    if (apart === 0) return 4;
+    return apart === 1 && drifted ? 5 : null;
+  }
+  return null;
+}
+
+/** "Café Olé", "CAFE  OLE" and "SQ *Cafe Ole" are one shop: folded to "cafe ole". */
+function foldedMerchant(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    // "SQ *" and "PP*" are the payment processor's prefix, not the shop's name.
+    .replace(/^\s*(?:sq|pp|sp|tst|paypal)\s*[*#-]\s*/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/** True when two folded names differ by one letter, or one sits whole inside the other. */
+function namesLookAlike(a, b) {
+  if (Math.min(a.length, b.length) < 5) return false;
+  if (oneLetterApart(a, b)) return true;
+  return ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `);
+}
+
+/** True when `a` and `b` are the same or differ by one letter added, lost or changed. */
+function oneLetterApart(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (a.length > b.length) i += 1;
+    else if (b.length > a.length) j += 1;
+    else { i += 1; j += 1; }
+  }
+  if (i < a.length || j < b.length) edits += 1;
+  return edits <= 1;
+}
+
+/** Words a date was read from that move with the moment of reading: "3 hours ago", "Sunday". */
+function isRelativeDateSource(source) {
+  return /\b(?:ago|today|yesterday|sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)\b/i
+    .test(String(source || ''));
 }
 
 function partsOf(key) {

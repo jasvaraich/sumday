@@ -133,7 +133,7 @@
 
 <script type="module">
   import { parseTransactions, dollarCurrencyForLocale } from './parser.js';
-  import { dayTotals, incomeShare, expenseShare, periodDays, weekTotals, mergeTransactions, addDays, withShare, MANUAL_DATE_SOURCE } from './ledger.js';
+  import { dayTotals, incomeShare, expenseShare, periodDays, weekTotals, mergeTransactions, recordedMatches, addDays, withShare, MANUAL_DATE_SOURCE } from './ledger.js';
   import { addManualTransaction, setAmounts, addIncome, updateIncome, addSpread, updateSpread, removeSpread } from './storage.js';
   import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
   import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
@@ -261,6 +261,26 @@
     if (first.added.length !== 5) return `the first import added ${first.added.length} rows, expected 5`;
     const second = mergeTransactions(first.transactions, rows);
     return second.added.length === 0 ? true : `the second import added ${second.added.length} rows`;
+  });
+
+  check('a row that looks already recorded is matched before it is added', () => {
+    const recorded = [
+      { date: '2026-09-23', merchant: 'Riverside Parking', amountCents: 1375, currencyCode: 'CAD', dateSource: '3 hours ago' },
+    ];
+    const rows = [
+      { date: '2026-09-24', merchant: 'riverside parking', amountCents: 1375, currencyCode: 'CAD', dateSource: '4 hours ago' },
+      { date: '2026-09-24', merchant: 'Harbour Tickets', amountCents: 2450, currencyCode: 'CAD', dateSource: '4 hours ago' },
+    ];
+    const matches = recordedMatches(rows, recorded);
+    if (matches[0] !== recorded[0]) return 'the moved day was not matched to what was recorded';
+    if (matches[1] !== null) return 'an unrelated row was matched';
+
+    const two = recordedMatches([
+      { date: '2026-09-24', merchant: 'Riverside Parking', amountCents: 1375, currencyCode: 'CAD', dateSource: '4 hours ago' },
+      { date: '2026-09-25', merchant: 'Riverside Parking', amountCents: 1375, currencyCode: 'CAD', dateSource: '4 hours ago' },
+    ], recorded);
+    if (two[0] !== recorded[0] || two[1] !== null) return 'one recorded entry matched two rows';
+    return true;
   });
 
   check('the spreadsheet copy has a header and one row per transaction', () => {

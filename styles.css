@@ -880,6 +880,16 @@ body::after {
 }
 .import-item.is-open .import-chevron { transform: rotate(90deg); }
 .import-item.is-skipped .import-summary { opacity: 0.45; }
+/* A row left out because it looks already recorded explains itself, so it
+   stays a little more legible than one left out by hand. */
+.import-item.is-skipped.has-match .import-summary { opacity: 0.72; }
+.import-match {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
 
 .import-editor {
   display: grid;

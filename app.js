@@ -5,7 +5,7 @@
  */
 
 import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
-import { dayKey, addDays, weekdayOf, dayKeyOf, daysInMonth, dayTotals, searchTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, MANUAL_DATE_SOURCE } from './ledger.js';
+import { dayKey, addDays, weekdayOf, dayKeyOf, daysInMonth, dayTotals, searchTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, recordedMatches, MANUAL_DATE_SOURCE } from './ledger.js';
 import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, loadField } from './storage.js';
 import { backupToText } from './backup.js';
 import { vaultWrite } from './vault.js';
@@ -1702,6 +1702,57 @@ function importDateMeta(row) {
   return `${row.currencyCode || currency()} · ${read}`;
 }
 
+/** A review row as the matcher sees it, with the amount as typed. */
+function importCandidate(row) {
+  const amountCents = centsFromText(row.amountText);
+  return {
+    merchant: row.name,
+    amountCents: Number.isInteger(amountCents) ? amountCents : 0,
+    currencyCode: row.currencyCode,
+    date: row.date,
+    dateSource: importDateSource(row),
+  };
+}
+
+/** "Looks like Coffee, $4.50 on Sep 24, 2026 — already recorded". */
+function importMatchText(row, match) {
+  const name = String(match.merchant || '').trim() || 'No merchant read';
+  const amount = formatAmount(match.amountCents, match.currencyCode || row.currencyCode || currency());
+  const when = /^\d{4}-\d{2}-\d{2}$/.test(match.date) ? ` on ${searchDayLabel(match.date)}` : '';
+  return `Looks like ${name}, ${amount}${when} — already recorded`;
+}
+
+/**
+ * Mark the rows that look like something already in the ledger. On the first
+ * pass a row that looks recorded is left out — the ledger would skip it after
+ * Add anyway — so the count on the button is what will really be added. A
+ * row that stops looking recorded comes back; a row added back, or left out
+ * by hand, keeps the choice the person made.
+ */
+function flagImportMatches(first = false) {
+  if (!pendingImport) return;
+
+  const matches = recordedMatches(
+    pendingImport.rows.map(importCandidate),
+    ledger.transactions,
+  );
+
+  pendingImport.rows.forEach((row, index) => {
+    const found = matches[index];
+    row.match = found
+      ? {
+          merchant: found.merchant || '',
+          amountCents: Math.round(found.amountCents),
+          currencyCode: found.currencyCode || '',
+          date: found.date || '',
+        }
+      : null;
+
+    if (first && row.match) row.autoSkipped = true;
+    if (row.autoSkipped) row.included = !row.match;
+  });
+}
+
 function updateImportAddButton() {
   const count = pendingImport
     ? pendingImport.rows.filter((row) => row.included).length
@@ -1753,6 +1804,9 @@ function importRowElement(row, index) {
   name.className = 'txn-name';
   const meta = document.createElement('div');
   meta.className = 'txn-meta';
+  const found = document.createElement('div');
+  found.className = 'import-match';
+  found.hidden = true;
   const amount = document.createElement('div');
   amount.className = 'txn-amount';
   const chevron = document.createElement('span');
@@ -1800,16 +1854,21 @@ function importRowElement(row, index) {
     amount.textContent = Number.isInteger(cents) && cents > 0
       ? formatAmount(cents, currencyCode)
       : 'No amount';
+    found.hidden = !row.match;
+    found.textContent = row.match ? importMatchText(row, row.match) : '';
+    el.classList.toggle('has-match', Boolean(row.match));
+    el.classList.toggle('is-skipped', !row.included);
     updateAction();
   };
   updateSummary();
 
-  main.append(name, meta);
+  main.append(name, meta, found);
   summary.append(main, amount, chevron);
 
   const setIncluded = (included) => {
     row.included = included;
-    el.classList.toggle('is-skipped', !row.included);
+    row.autoSkipped = false;
+    setImportStatus('', '');
     updateSummary();
     updateImportAddButton();
     setOffset(0);
@@ -1932,6 +1991,14 @@ function importRowElement(row, index) {
   updateOrigin();
   editor.append(origin);
 
+  // A change to the name, the day or the amount can make the row look like
+  // something recorded, or stop it looking like it, so the marks move with it.
+  const refreshEditedRow = () => {
+    flagImportMatches();
+    updateSummary();
+    updateImportAddButton();
+  };
+
   const nameInput = document.createElement('input');
   nameInput.type = 'text';
   nameInput.value = row.name;
@@ -1939,7 +2006,7 @@ function importRowElement(row, index) {
   nameInput.autocomplete = 'off';
   nameInput.addEventListener('input', () => {
     row.name = nameInput.value;
-    updateSummary();
+    refreshEditedRow();
   });
   const nameField = importField('What', nameInput, `import-name-${index}`, true);
 
@@ -1950,7 +2017,7 @@ function importRowElement(row, index) {
   const syncDate = () => {
     row.date = dateInput.value;
     updateOrigin();
-    updateSummary();
+    refreshEditedRow();
   };
   dateInput.addEventListener('input', syncDate);
   dateInput.addEventListener('change', syncDate);
@@ -1965,7 +2032,7 @@ function importRowElement(row, index) {
   amountInput.placeholder = '0.00';
   amountInput.addEventListener('input', () => {
     row.amountText = amountInput.value;
-    updateSummary();
+    refreshEditedRow();
   });
   const amountField = importField('Amount', amountInput, `import-amount-${index}`);
 
@@ -2011,6 +2078,15 @@ function openImportReview() {
   setImportStatus('', '');
   renderImportReview();
   if (!els.importSheet.open) els.importSheet.showModal();
+
+  const held = pendingImport.rows.filter((row) => row.autoSkipped && row.match).length;
+  if (held > 0) {
+    setImportStatus(
+      held === 1
+        ? '1 row looks already recorded and is left out. Swipe right to add it anyway.'
+        : `${held} rows look already recorded and are left out. Swipe right on a row to add it anyway.`,
+    );
+  }
 }
 
 els.importClose.addEventListener('click', () => {
@@ -2160,8 +2236,12 @@ async function readScreenshot(file) {
         originalDate: row.date || '',
         originalDateSource: row.dateSource || '',
         included: true,
+        match: null,
+        autoSkipped: false,
       })),
     };
+
+    flagImportMatches(true);
 
     setStatus(`Read ${rows.length} row${rows.length === 1 ? '' : 's'} in ${seconds.toFixed(1)} s — check them before adding.`, '');
     openImportReview();

@@ -24,6 +24,7 @@ import {
   weekTotals,
   isLedgerEmpty,
   mergeTransactions,
+  recordedMatches,
   shareOf,
   withShare,
   withAmounts,
@@ -175,6 +176,107 @@ test('two identical purchases in one import stay two rows', () => {
   const result = mergeTransactions([], [row, { ...row }]);
   assert.equal(result.added.length, 2);
   assert.notEqual(result.added[0].fingerprint, result.added[1].fingerprint);
+});
+
+test('a row that looks already recorded is matched, whatever its spelling', () => {
+  const recorded = [
+    { date: '2026-09-24', merchant: 'Harbour Tickets', amountCents: 2450, currencyCode: 'CAD', dateSource: '3 hours ago' },
+    { date: '2026-09-24', merchant: 'Café Olé', amountCents: 900, currencyCode: 'CAD', dateSource: 'Sep 24' },
+  ];
+  const plain = [
+    { date: '2026-09-24', merchant: 'harbour tickets', amountCents: 2450, currencyCode: 'CAD', dateSource: 'Sep 24' },
+    { date: '2026-09-24', merchant: 'CAFE  OLE', amountCents: 900, currencyCode: 'CAD', dateSource: 'Sep 24' },
+  ];
+  const prefixed = [
+    { date: '2026-09-24', merchant: 'SQ *Harbour Tickets', amountCents: 2450, currencyCode: 'CAD', dateSource: 'Sep 24' },
+  ];
+  const matches = recordedMatches(plain, recorded);
+  assert.equal(matches[0], recorded[0]);
+  assert.equal(matches[1], recorded[1], 'case, accents and spacing do not make another shop');
+  assert.equal(recordedMatches(prefixed, recorded)[0], recorded[0], 'the processor prefix is not the shop');
+});
+
+test('a day that moved with relative date words still matches; one read plainly does not', () => {
+  const recorded = [{
+    date: '2026-09-23', merchant: 'Riverside Parking', amountCents: 1375, currencyCode: 'CAD', dateSource: 'Sep 23',
+  }];
+  const relative = [{
+    date: '2026-09-24', merchant: 'Riverside Parking', amountCents: 1375, currencyCode: 'CAD', dateSource: '4 hours ago',
+  }];
+  const plain = [{
+    date: '2026-09-24', merchant: 'Riverside Parking', amountCents: 1375, currencyCode: 'CAD', dateSource: 'Sep 24',
+  }];
+  const far = [{
+    date: '2026-09-26', merchant: 'Riverside Parking', amountCents: 1375, currencyCode: 'CAD', dateSource: '4 hours ago',
+  }];
+  assert.equal(recordedMatches(relative, recorded)[0], recorded[0]);
+  assert.equal(recordedMatches(plain, recorded)[0], null);
+  assert.equal(recordedMatches(far, recorded)[0], null, 'three days is too far');
+});
+
+test('a name a letter off or a cent apart still matches; another shop or currency does not', () => {
+  const recorded = [{
+    date: '2026-10-02', merchant: 'Maple Corner Mall', amountCents: 890, currencyCode: 'CAD', dateSource: 'Friday',
+  }];
+  const typo = [{
+    date: '2026-10-02', merchant: 'Maple Corner Mal', amountCents: 890, currencyCode: 'CAD', dateSource: 'Friday',
+  }];
+  const cent = [{
+    date: '2026-10-02', merchant: 'Maple Corner Mall', amountCents: 891, currencyCode: 'CAD', dateSource: 'Friday',
+  }];
+  const elsewhere = [{
+    date: '2026-10-02', merchant: 'Lotus Grocery Market', amountCents: 890, currencyCode: 'CAD', dateSource: 'Friday',
+  }];
+  const euros = [{
+    date: '2026-10-02', merchant: 'Maple Corner Mall', amountCents: 890, currencyCode: 'EUR', dateSource: 'Friday',
+  }];
+  assert.equal(recordedMatches(typo, recorded)[0], recorded[0]);
+  assert.equal(recordedMatches(cent, recorded)[0], recorded[0]);
+  assert.equal(recordedMatches(elsewhere, recorded)[0], null);
+  assert.equal(recordedMatches(euros, recorded)[0], null);
+});
+
+test('one recorded entry answers for one row, the closest first', () => {
+  const recorded = [{
+    date: '2026-09-24', merchant: 'Coffee', amountCents: 450, currencyCode: 'CAD', dateSource: '3 hours ago',
+  }];
+  const rows = [
+    { date: '2026-09-25', merchant: 'Coffee', amountCents: 450, currencyCode: 'CAD', dateSource: '3 hours ago' },
+    { date: '2026-09-24', merchant: 'Coffee', amountCents: 450, currencyCode: 'CAD', dateSource: '3 hours ago' },
+    { date: '2026-09-24', merchant: 'Tea', amountCents: 300, currencyCode: 'CAD', dateSource: '3 hours ago' },
+  ];
+  const matches = recordedMatches(rows, recorded);
+  assert.equal(matches[0], null, 'the recorded coffee is taken by the exact day first');
+  assert.equal(matches[1], recorded[0]);
+  assert.equal(matches[2], null);
+});
+
+test('a row the ledger already skipped by its fingerprint is matched even after an amount edit', () => {
+  const recorded = [{
+    date: '2026-09-24',
+    merchant: 'Harbour Tickets',
+    amountCents: 1800,
+    currencyCode: 'CAD',
+    dateSource: '3 hours ago',
+    fingerprint: '2026-09-24|Harbour Tickets|2450|0',
+  }];
+  const rows = [{
+    date: '2026-09-24', merchant: 'Harbour Tickets', amountCents: 2450, currencyCode: 'CAD', dateSource: '3 hours ago',
+  }];
+  assert.equal(recordedMatches(rows, recorded)[0], recorded[0]);
+});
+
+test('a row that cannot be compared never matches and never throws', () => {
+  const recorded = [{
+    date: '2026-09-24', merchant: 'Coffee', amountCents: 450, currencyCode: 'CAD', dateSource: '3 hours ago',
+  }];
+  const rows = [
+    { date: '', merchant: 'Coffee', amountCents: 450, currencyCode: 'CAD', dateSource: '' },
+    { date: '2026-09-24', merchant: '', amountCents: 450, currencyCode: 'CAD', dateSource: '3 hours ago' },
+    { date: '2026-09-24', merchant: 'Coffee', amountCents: 0, currencyCode: 'CAD', dateSource: '3 hours ago' },
+    null,
+  ];
+  assert.deepEqual(recordedMatches(rows, recorded), [null, null, null, null]);
 });
 
 
