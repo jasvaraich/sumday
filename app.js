@@ -43,6 +43,11 @@ const els = {
   filterDirections: [...document.querySelectorAll('[data-direction]')],
   filterPresets: [...document.querySelectorAll('[data-preset]')],
   filterClear: document.getElementById('filter-clear'),
+  importSheet: document.getElementById('import-sheet'),
+  importClose: document.getElementById('import-close'),
+  importRows: document.getElementById('import-rows'),
+  importStatus: document.getElementById('import-status'),
+  importAdd: document.getElementById('import-add'),
   addOpen: document.getElementById('add-open'),
   incomeOpen: document.getElementById('income-open'),
   addSheet: document.getElementById('add-sheet'),
@@ -89,10 +94,17 @@ const els = {
   undoText: document.getElementById('undo-text'),
   undoButton: document.getElementById('undo-do'),
   undoDismiss: document.getElementById('undo-close'),
+  importUndo: document.getElementById('import-undo'),
+  importUndoText: document.getElementById('import-undo-text'),
+  importUndoButton: document.getElementById('import-undo-do'),
+  importUndoDismiss: document.getElementById('import-undo-close'),
 };
 
 // "$" means CAD on a Canadian phone, USD elsewhere.
 const DOLLAR_CURRENCY = dollarCurrencyForLocale(navigator.language || 'en-US');
+
+// A day the screenshot did not give, picked while reviewing what was read.
+const REVIEWED_DATE_SOURCE = 'set at review';
 
 const SYMBOLS = {
   USD: '$', CAD: '$', AUD: '$', NZD: '$', HKD: 'HK$', SGD: 'S$', TWD: 'NT$',
@@ -114,6 +126,10 @@ let view = { year: Number(selected.slice(0, 4)), month: Number(selected.slice(5,
 let lastLines = [];
 let editing = null; // fingerprint of the transaction whose amounts panel is open
 let openRow = null; // fingerprint of the transaction whose actions are showing
+
+// Rows read from a screenshot, waiting on the review sheet.
+let pendingImport = null;
+let openImportRow = -1;
 
 // Which period the puck shows, and which half of the expense panel is open.
 // Declared here, before the renders that read them, so the App is usable from
@@ -1665,6 +1681,320 @@ function saveSpreadExpense(amountCents) {
  * Import
  * ---------------------------------------------------------------------- */
 
+/* ---- Review the read ---- */
+
+function setImportStatus(text, tone) {
+  els.importStatus.textContent = text;
+  if (tone) els.importStatus.dataset.tone = tone;
+  else delete els.importStatus.dataset.tone;
+}
+
+/** The day a reviewed row takes: the reader's words, or the day picked by hand. */
+function importDateSource(row) {
+  if (row.date === row.originalDate && row.originalDateSource) return row.originalDateSource;
+  return REVIEWED_DATE_SOURCE;
+}
+
+function importDateMeta(row) {
+  const read = row.originalDateSource
+    ? `read “${row.originalDateSource}”`
+    : 'no day read';
+  return `${row.currencyCode || currency()} · ${read}`;
+}
+
+function updateImportAddButton() {
+  const count = pendingImport
+    ? pendingImport.rows.filter((row) => row.included).length
+    : 0;
+  els.importAdd.disabled = count === 0;
+  els.importAdd.textContent = count === 1 ? 'Add 1 expense' : `Add ${count} expenses`;
+}
+
+function importField(labelText, input, id, wide = false) {
+  const field = document.createElement('div');
+  field.className = wide ? 'field wide' : 'field';
+
+  const label = document.createElement('label');
+  label.htmlFor = id;
+  label.textContent = labelText;
+
+  input.id = id;
+  field.append(label, input);
+  return field;
+}
+
+function importRowElement(row, index) {
+  const open = openImportRow === index;
+  const el = document.createElement('div');
+  el.className = 'import-item';
+  el.dataset.index = String(index);
+  if (open) el.classList.add('is-open');
+  if (!row.included) el.classList.add('is-skipped');
+
+  const summary = document.createElement('button');
+  summary.type = 'button';
+  summary.className = 'import-summary';
+  summary.setAttribute('aria-expanded', String(open));
+
+  const main = document.createElement('div');
+  main.className = 'txn-main';
+
+  const name = document.createElement('div');
+  name.className = 'txn-name';
+  const meta = document.createElement('div');
+  meta.className = 'txn-meta';
+  const amount = document.createElement('div');
+  amount.className = 'txn-amount';
+  const chevron = document.createElement('span');
+  chevron.className = 'import-chevron';
+  chevron.textContent = '›';
+  chevron.setAttribute('aria-hidden', 'true');
+
+  const currencyCode = row.currencyCode || currency();
+  const updateSummary = () => {
+    name.textContent = row.name.trim() || 'No merchant read';
+    meta.textContent = row.included
+      ? (row.date ? searchDayLabel(row.date) : 'No day read')
+      : 'Left out';
+    const cents = centsFromText(row.amountText);
+    amount.textContent = Number.isInteger(cents) && cents > 0
+      ? formatAmount(cents, currencyCode)
+      : 'No amount';
+  };
+  updateSummary();
+
+  main.append(name, meta);
+  summary.append(main, amount, chevron);
+
+  summary.addEventListener('click', () => {
+    const opening = openImportRow !== index;
+    openImportRow = opening ? index : -1;
+    setImportStatus('', '');
+    renderImportReview();
+    const item = els.importRows.querySelector(`[data-index="${index}"]`);
+    if (!item) return;
+    if (opening) item.scrollIntoView({ block: 'nearest' });
+    const summaryButton = item.querySelector('.import-summary');
+    if (summaryButton) summaryButton.focus({ preventScroll: true });
+  });
+
+  el.append(summary);
+  if (!open) return el;
+
+  const editor = document.createElement('div');
+  editor.className = 'import-editor';
+
+  const origin = document.createElement('span');
+  origin.className = 'import-origin';
+  const updateOrigin = () => {
+    if (!row.date) {
+      origin.textContent = `${currencyCode} · no day read`;
+    } else if (row.date === row.originalDate) {
+      origin.textContent = importDateMeta(row);
+    } else {
+      origin.textContent = `${currencyCode} · day set at review`;
+    }
+  };
+  updateOrigin();
+  editor.append(origin);
+
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text';
+  nameInput.value = row.name;
+  nameInput.placeholder = 'No merchant read';
+  nameInput.autocomplete = 'off';
+  nameInput.addEventListener('input', () => {
+    row.name = nameInput.value;
+    updateSummary();
+  });
+  const nameField = importField('What', nameInput, `import-name-${index}`, true);
+
+  const dateInput = document.createElement('input');
+  dateInput.type = 'date';
+  dateInput.className = 'import-day';
+  dateInput.value = row.date;
+  const syncDate = () => {
+    row.date = dateInput.value;
+    updateOrigin();
+    updateSummary();
+  };
+  dateInput.addEventListener('input', syncDate);
+  dateInput.addEventListener('change', syncDate);
+  const dateField = importField('Day', dateInput, `import-day-${index}`);
+
+  const amountInput = document.createElement('input');
+  amountInput.type = 'text';
+  amountInput.inputMode = 'decimal';
+  amountInput.autocomplete = 'off';
+  amountInput.className = 'import-amount';
+  amountInput.value = row.amountText;
+  amountInput.placeholder = '0.00';
+  amountInput.addEventListener('input', () => {
+    row.amountText = amountInput.value;
+    updateSummary();
+  });
+  const amountField = importField('Amount', amountInput, `import-amount-${index}`);
+
+  const includeLabel = document.createElement('label');
+  includeLabel.className = 'import-include';
+  const include = document.createElement('input');
+  include.type = 'checkbox';
+  include.checked = row.included;
+  include.setAttribute('aria-label', 'Add this expense');
+  const includeText = document.createElement('span');
+  includeText.textContent = 'Add this expense';
+  includeLabel.append(include, includeText);
+  include.addEventListener('change', () => {
+    row.included = include.checked;
+    el.classList.toggle('is-skipped', !row.included);
+    updateSummary();
+    updateImportAddButton();
+  });
+
+  const doneRow = document.createElement('div');
+  doneRow.className = 'import-done';
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.className = 'link-button';
+  done.textContent = 'Done';
+  done.addEventListener('click', () => {
+    openImportRow = -1;
+    setImportStatus('', '');
+    renderImportReview();
+    const summaryButton = els.importRows.querySelector(`[data-index="${index}"] .import-summary`);
+    if (summaryButton) summaryButton.focus();
+  });
+  doneRow.append(done);
+
+  editor.append(nameField, dateField, amountField, includeLabel, doneRow);
+  el.append(editor);
+  return el;
+}
+
+function renderImportReview() {
+  els.importRows.textContent = '';
+  if (!pendingImport) {
+    updateImportAddButton();
+    return;
+  }
+
+  if (openImportRow >= pendingImport.rows.length) openImportRow = -1;
+  const list = document.createDocumentFragment();
+  pendingImport.rows.forEach((row, index) => {
+    list.append(importRowElement(row, index));
+  });
+  els.importRows.append(list);
+  updateImportAddButton();
+}
+
+function openImportReview() {
+  if (!pendingImport) return;
+  openImportRow = -1;
+  setImportStatus('', '');
+  renderImportReview();
+  if (!els.importSheet.open) els.importSheet.showModal();
+}
+
+els.importClose.addEventListener('click', () => {
+  if (els.importSheet.open) els.importSheet.close();
+});
+els.importSheet.addEventListener('close', () => {
+  const dismissed = Boolean(pendingImport);
+  pendingImport = null;
+  openImportRow = -1;
+  if (dismissed) setStatus('Closed without adding the read rows.', '');
+});
+
+function saveImport() {
+  if (!pendingImport) return;
+
+  const current = pendingImport;
+  const rows = [];
+  let invalidIndex = -1;
+  let invalidField = '';
+  let invalidMessage = '';
+
+  for (let index = 0; index < current.rows.length; index += 1) {
+    const row = current.rows[index];
+    if (!row.included) continue;
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) {
+      invalidIndex = index;
+      invalidField = 'day';
+      invalidMessage = `Pick a day for expense ${index + 1}.`;
+      break;
+    }
+
+    const amountCents = centsFromText(row.amountText);
+    if (!Number.isInteger(amountCents) || amountCents <= 0) {
+      invalidIndex = index;
+      invalidField = 'amount';
+      invalidMessage = `Enter an amount for expense ${index + 1}.`;
+      break;
+    }
+
+    rows.push({
+      merchant: row.name.trim(),
+      amountCents,
+      currencyCode: row.currencyCode,
+      date: row.date,
+      dateSource: importDateSource(row),
+    });
+  }
+
+  if (invalidIndex >= 0) {
+    if (openImportRow !== invalidIndex) {
+      openImportRow = invalidIndex;
+      renderImportReview();
+    }
+    setImportStatus(invalidMessage, 'error');
+    const input = els.importRows.querySelector(`[data-index="${invalidIndex}"] .import-${invalidField}`);
+    if (input) input.focus();
+    return;
+  }
+  if (rows.length === 0) return;
+
+  const before = snapshot(ledger);
+  const result = addTransactions(ledger, rows);
+  ledger = result.ledger;
+
+  if (!commit()) {
+    ledger = before;
+    setImportStatus('This browser would not save the expenses. Nothing is being kept on this device.', 'error');
+    return;
+  }
+
+  if (result.added.length > 0) {
+    const newest = result.added.map((row) => row.date).filter(Boolean).sort().pop();
+    if (newest) {
+      selected = newest;
+      view = { year: Number(newest.slice(0, 4)), month: Number(newest.slice(5, 7)) };
+    }
+  }
+
+  const added = result.added.length;
+  const skipped = result.skipped;
+  renderAll();
+  renderRaw(current.lines, current.readRows, current.inverted);
+
+  pendingImport = null;
+  openImportRow = -1;
+  if (els.importSheet.open) els.importSheet.close();
+  closeAdd();
+
+  const parts = [`Added ${added} expense${added === 1 ? '' : 's'}`];
+  if (skipped > 0) parts.push(`${skipped} already recorded`);
+  setStatus(parts.join(' · '), added > 0 ? 'done' : '');
+
+  if (added > 0) {
+    showImportUndo(result.added);
+  } else {
+    offerUndo(null, parts.join(' · '));
+  }
+}
+
+els.importAdd.addEventListener('click', saveImport);
+
 els.file.addEventListener('change', () => {
   const file = els.file.files && els.file.files[0];
   els.file.value = '';
@@ -1679,6 +2009,7 @@ async function readScreenshot(file) {
 
   els.pick.classList.add('is-busy');
   els.raw.hidden = true;
+  els.raw.open = false;
   setStatus('Reading the screenshot on this device…', '');
   setProgress(0);
 
@@ -1691,32 +2022,33 @@ async function readScreenshot(file) {
     const referenceDate = new Date();
     const rows = parseTransactions(lines, referenceDate, { dollarCurrency: DOLLAR_CURRENCY });
 
-    const result = addTransactions(ledger, rows);
-    ledger = result.ledger;
-    const saved = commit();
+    renderRaw(lines, rows, prepared.inverted);
 
-    if (result.added.length > 0) {
-      const newest = result.added.map((row) => row.date).filter(Boolean).sort().pop();
-      if (newest) {
-        selected = newest;
-        view = { year: Number(newest.slice(0, 4)), month: Number(newest.slice(5, 7)) };
-      }
+    if (rows.length === 0) {
+      pendingImport = null;
+      setStatus(`Read no transactions in ${seconds.toFixed(1)} s. Try a clearer screenshot of the Latest Transactions list.`, '');
+      return;
     }
 
-    renderAll();
-    renderRaw(lines, result.added, prepared.inverted);
+    pendingImport = {
+      lines,
+      readRows: rows,
+      inverted: prepared.inverted,
+      rows: rows.map((row) => ({
+        name: row.merchant,
+        date: row.date || '',
+        amountText: textFromCents(Math.round(row.amountCents)),
+        currencyCode: row.currencyCode,
+        originalDate: row.date || '',
+        originalDateSource: row.dateSource || '',
+        included: true,
+      })),
+    };
 
-    const parts = [`Read ${rows.length} row${rows.length === 1 ? '' : 's'}`];
-    if (result.added.length > 0) parts.push(`${result.added.length} new`);
-    if (result.skipped > 0) parts.push(`${result.skipped} already recorded`);
-    parts.push(`${seconds.toFixed(1)} s`);
-
-    if (!saved) {
-      setStatus('This browser would not save the rows. Nothing is being kept on this device.', 'error');
-    } else {
-      setStatus(parts.join(' · '), result.added.length > 0 ? 'done' : '');
-    }
+    setStatus(`Read ${rows.length} row${rows.length === 1 ? '' : 's'} in ${seconds.toFixed(1)} s — check them before adding.`, '');
+    openImportReview();
   } catch (error) {
+    pendingImport = null;
     const message = error && error.message ? error.message : String(error);
     setStatus(`The reader stopped: ${message}`, 'error');
   } finally {
@@ -1826,11 +2158,11 @@ function ocrLines(data) {
  * What was read
  * ---------------------------------------------------------------------- */
 
-function renderRaw(lines, added, inverted) {
+function renderRaw(lines, readRows, inverted) {
   lastLines = lines;
 
   const list = document.createDocumentFragment();
-  const dates = added.map((row) => row.dateSource).filter(Boolean);
+  const dates = readRows.map((row) => row.dateSource).filter(Boolean);
   lines.forEach((line, index) => list.append(lineElement(line, index, dates)));
 
   els.lines.textContent = '';
@@ -1947,6 +2279,67 @@ els.undoButton.addEventListener('click', () => {
 });
 
 els.undoDismiss.addEventListener('click', () => { dismissUndo(); });
+
+/* ---- Undo the whole screenshot import ---- */
+
+// The rows a screenshot added, kept apart from the one-step undo above so they
+// can still be taken back after the day is looked through or other rows change.
+let lastImport = null;
+
+function showImportUndo(added) {
+  dismissUndo();
+  lastImport = {
+    fingerprints: added.map((row) => row.fingerprint),
+    count: added.length,
+  };
+  renderImportUndo();
+  els.importUndo.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function dismissImportUndo() {
+  lastImport = null;
+  renderImportUndo();
+}
+
+function renderImportUndo() {
+  els.importUndo.hidden = !lastImport;
+  if (!lastImport) return;
+  const count = lastImport.count;
+  els.importUndoText.textContent = `Imported ${count} expense${count === 1 ? '' : 's'} from a screenshot`;
+  els.importUndoButton.hidden = false;
+}
+
+els.importUndoButton.addEventListener('click', () => {
+  if (!lastImport) return;
+
+  const keys = new Set(lastImport.fingerprints);
+  const before = snapshot(ledger);
+  const remaining = ledger.transactions.filter((transaction) => !keys.has(transaction.fingerprint));
+  const removed = ledger.transactions.length - remaining.length;
+
+  if (removed === 0) {
+    dismissImportUndo();
+    offerUndo(null, 'Those imported expenses are already gone.');
+    return;
+  }
+
+  ledger = { ...ledger, transactions: remaining };
+  editing = null;
+  openRow = null;
+
+  if (!commit()) {
+    ledger = before;
+    renderAll();
+    els.importUndoText.textContent = 'This browser would not save the undo. Try again.';
+    return;
+  }
+
+  dismissImportUndo();
+  renderAll();
+  offerUndo(before, `Removed ${removed} imported expense${removed === 1 ? '' : 's'}`);
+});
+
+els.importUndoDismiss.addEventListener('click', () => { dismissImportUndo(); });
 
 /* ---------------------------------------------------------------------- *
  * The vault's automatic copy

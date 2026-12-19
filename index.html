@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=36">
+<link rel="stylesheet" href="styles.css?v=37">
 </head>
 <body>
 <div class="sheet">
@@ -70,17 +70,22 @@
       <button type="button" class="undo-button" id="undo-do">Undo</button>
       <button type="button" class="undo-close" id="undo-close" aria-label="Dismiss">×</button>
     </div>
+    <div class="undo" id="import-undo" role="status" aria-live="polite" hidden>
+      <span class="undo-text" id="import-undo-text"></span>
+      <button type="button" class="undo-button" id="import-undo-do">Undo import</button>
+      <button type="button" class="undo-close" id="import-undo-close" aria-label="Dismiss">×</button>
+    </div>
   </section>
 
-  <section class="card" id="raw" hidden>
-    <div class="label-row">
-      <h2 class="label">What was read</h2>
+  <details class="card more" id="raw" hidden>
+    <summary><h2 class="label">What was read</h2></summary>
+    <div class="raw-head">
+      <p class="meta-line" id="raw-meta"></p>
       <button type="button" class="link-button" id="copy">Copy lines</button>
     </div>
-    <p class="meta-line" id="raw-meta"></p>
     <ol class="lines" id="lines"></ol>
     <p class="footnote" id="storage-note">Read in this page: the image is never uploaded. The text engine downloads once (about 15 MB) and is then cached.</p>
-  </section>
+  </details>
 
   <footer class="foot">
     <p>Add to Home Screen from Safari’s Share menu to run it standalone.</p>
@@ -178,6 +183,21 @@
       <div class="filter-actions">
         <button type="button" class="link-button" id="filter-clear">Clear all</button>
       </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="panel" id="import-sheet" aria-labelledby="import-title">
+  <div class="panel-inner">
+    <div class="label-row panel-head">
+      <h2 class="label" id="import-title">Review the read</h2>
+      <button type="button" class="sheet-close" id="import-close" aria-label="Close review">×</button>
+    </div>
+    <p class="hint import-hint">Tap a row to change it, or to leave it out.</p>
+    <div class="panel-body import-body" id="import-rows"></div>
+    <p class="status import-status" id="import-status" role="status" aria-live="polite"></p>
+    <div class="panel-foot">
+      <button type="button" class="block-button" id="import-add">Add expenses</button>
     </div>
   </div>
 </dialog>
@@ -286,6 +306,6 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script type="module" src="app.js?v=35"></script>
+<script type="module" src="app.js?v=36"></script>
 </body>
 </html>
