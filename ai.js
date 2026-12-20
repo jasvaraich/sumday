@@ -199,7 +199,9 @@ export async function aiTidy(settings, rows = []) {
     settings,
     'You clean up shop names from a card statement. Reply with only one line per row, numbered the same way and in the same order: each line is just the shop name. Do not write steps, headings or explanations. Remove payment prefixes like SQ * or PP*, store numbers and trailing city names, and keep a name unchanged when it is already clean. For example, "1. SQ *COFFEE 123 | 4.50 CAD" is answered "1. Coffee".',
     numbered.map((entry) => entry.line).join('\n'),
-    { maxTokens: Math.min(400, 60 + numbered.length * 20) },
+    // Room for a thinking model to finish thinking and still write its answer:
+    // only the names are read, and only when they look like the same shops.
+    { maxTokens: 1024, allowReasoning: true },
   );
 
   // A thinking model may put its outline in tags or before the answer; those

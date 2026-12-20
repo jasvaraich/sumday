@@ -335,22 +335,26 @@ test('a tidy takes one name per line when the model drops the numbers', async ()
   assert.deepEqual(names, ['Coffee', 'Guru India Restaurant']);
 });
 
-test('a model that only reasoned leaves the tidy as read', async () => {
+test('a tidy that only reasoned is checked like any answer', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => jsonResponse({
-    choices: [{ message: { content: '', reasoning: '1. Coffee\n2. Guru India Restaurant' } }],
+    choices: [{
+      message: {
+        content: '',
+        reasoning: '1. Analyze User Input\n2. Examine Each Row\n1. Coffee\n2. Guru India Restaurant',
+      },
+    }],
   });
+  let names;
   try {
-    await assert.rejects(
-      () => aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
-        { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
-        { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
-      ]),
-      /answered with nothing/i,
-    );
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
+    ]);
   } finally {
     globalThis.fetch = original;
   }
+  assert.deepEqual(names, ['Coffee', 'Guru India Restaurant']);
 });
 
 test('a tidy whose answer cannot be read leaves the rows as they were', async () => {
