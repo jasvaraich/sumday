@@ -435,3 +435,123 @@ test('a tidy with no named rows sends nothing at all', async () => {
   assert.deepEqual(names, ['']);
   assert.equal(calls, 0, 'nothing is sent when there is no name to tidy');
 });
+
+test("a model's own daily free limit is tried on another free model", async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    models.push(JSON.parse(options.body).model);
+    if (models.length === 1) {
+      return jsonResponse({
+        error: {
+          message: 'Rate limit exceeded: limit_rpd/google/gemma-4-31b-it:free',
+          code: 429,
+        },
+      }, 429);
+    }
+    return jsonResponse({ choices: [{ message: { content: 'OK' } }] });
+  };
+  let reply;
+  try {
+    reply = await aiCheck({ key: KEY, model: DEFAULT_AI_MODEL });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(reply, 'OK');
+  assert.deepEqual(models, [DEFAULT_AI_MODEL, 'google/gemma-4-26b-a4b-it:free']);
+});
+
+test("when every free model is at its own daily cap, the day's limit is named", async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    const model = JSON.parse(options.body).model;
+    models.push(model);
+    return jsonResponse({
+      error: { message: `Rate limit exceeded: limit_rpd/${model}`, code: 429 },
+    }, 429);
+  };
+  try {
+    await assert.rejects(
+      () => aiCheck({ key: KEY, model: DEFAULT_AI_MODEL }),
+      /used up/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(models, [
+    DEFAULT_AI_MODEL,
+    'google/gemma-4-26b-a4b-it:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'openrouter/free',
+  ]);
+});
+
+test('an account-wide free daily allowance stops without asking another model', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return jsonResponse({
+      error: {
+        message: 'Rate limit exceeded',
+        code: 429,
+        metadata: { limit_source: 'openrouter_free_tier_daily' },
+      },
+    }, 429);
+  };
+  try {
+    await assert.rejects(
+      () => aiCheck({ key: KEY, model: DEFAULT_AI_MODEL }),
+      /used up/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls, 1, 'the account cap covers every free model');
+});
+
+test('a busy first free model leaves a tidy to the next plain one', async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    models.push(JSON.parse(options.body).model);
+    if (models.length === 1) {
+      return jsonResponse({ error: { message: 'Provider returned error' } }, 429);
+    }
+    return jsonResponse({ choices: [{ message: { content: '1. Coffee' } }] });
+  };
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['Coffee']);
+  assert.deepEqual(models, [DEFAULT_AI_MODEL, 'google/gemma-4-26b-a4b-it:free']);
+});
+
+test("a tidy whose free models are at their daily cap names the day's limit", async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    const model = JSON.parse(options.body).model;
+    models.push(model);
+    return jsonResponse({
+      error: { message: `Rate limit exceeded: limit_rpd/${model}`, code: 429 },
+    }, 429);
+  };
+  try {
+    await assert.rejects(
+      () => aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+        { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      ]),
+      /used up/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(models, [DEFAULT_AI_MODEL, 'google/gemma-4-26b-a4b-it:free']);
+});

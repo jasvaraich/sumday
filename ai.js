@@ -88,20 +88,26 @@ export async function aiAsk(settings, system, message, options = {}) {
   } catch (error) {
     if (!error || !error.busy || !isFreeModel(model) || !Array.isArray(fallbacks)) throw error;
 
-    // A busy free model is one model's capacity, not the account's: the free
-    // limits are per model. Try each other free model once, in order, before
-    // saying none of them would answer. A daily or minute limit covers the
-    // whole account, and comes back without the busy mark, so it is reported
-    // as it is and no request is spent on a retry.
+    // A busy free model, or one whose own free requests for today are used up
+    // (limit_rpd), is about that one model: the other free models still
+    // answer. Try each once, in order, before saying none of them would. The
+    // account's own daily allowance (free-models-per-day) and the minute's
+    // limit come back without the busy mark, so they are reported as they
+    // are and no request is spent on a retry.
+    let day = error.day ? error : null;
     for (const next of fallbacks) {
       if (next === model) continue;
       try {
         return await askModel(settings, next, system, message, maxTokens, allowReasoning);
       } catch (again) {
         if (!again || !again.busy) throw again;
+        if (again.day) day = again;
       }
     }
-    throw new TypeError('The free models are busy right now. Wait a moment and try again.');
+    if (day) throw day;
+    const busy = new TypeError('The free models are busy right now. Wait a moment and try again.');
+    busy.busy = true;
+    throw busy;
   }
 }
 
@@ -363,17 +369,28 @@ async function errorFor(response) {
     return new TypeError('OpenRouter cannot find that model id, or it is not free. Check the id on openrouter.ai.');
   }
   if (response.status === 429) {
-    const said = await errorSaid(response);
-    if (/per[- ]min|per minute/i.test(said)) {
+    const { message: said, source } = await errorSaid(response);
+    if (/per[- ]min|per minute|limit_rpm|free[- ]models[- ]per[- ]min/i.test(said)) {
       return new TypeError('The free model allows 20 requests a minute. Wait a minute and try again.');
     }
+
+    // OpenRouter's free limits come from two places: the account's own daily
+    // allowance (free-models-per-day), which stops every free model until
+    // midnight UTC, and a single model's daily cap (limit_rpd/<id>), which
+    // stops only that model, so another free model is still worth asking.
     // A free-model limit header comes only from OpenRouter's own free-model
-    // limits; a reset an hour away is the day's limit, one a minute away is
-    // the minute's, which the words above already answered.
+    // limits; a reset an hour away is the day's limit too, one a minute away
+    // is the minute's, which the words above already answered.
     const at = resetTime(response);
-    if (/per[- ]day|daily/i.test(said) || (at > 0 && at - Date.now() > 5 * 60 * 1000)) {
-      return new TypeError(freeDayMessage(at));
+    const farOff = at > 0 && at - Date.now() > 5 * 60 * 1000;
+    const accountDay = source === 'openrouter_free_tier_daily'
+      || /free[- ]models[- ]per[- ]day/i.test(said);
+    const modelDay = !accountDay && (/limit_rpd/i.test(said) || /daily limit reached/i.test(said));
+    if (modelDay) return dayLimitError(at, true);
+    if (accountDay || /per[- ]day|per day|daily/i.test(said) || farOff) {
+      return dayLimitError(at, false);
     }
+
     const error = new TypeError('The free model is busy right now. Wait a moment and try again.');
     error.busy = true;
     return error;
@@ -384,15 +401,33 @@ async function errorFor(response) {
   return new TypeError(`OpenRouter said ${response.status}.`);
 }
 
-/** What the service said in its error reply, when the reply was JSON at all. */
+/** What the service said in its error reply, and the limit it named, when JSON at all. */
 async function errorSaid(response) {
   try {
     const data = await response.json();
-    if (data && data.error && data.error.message) return String(data.error.message);
+    if (data && data.error) {
+      return {
+        message: data.error.message ? String(data.error.message) : '',
+        source: data.error.metadata && data.error.metadata.limit_source
+          ? String(data.error.metadata.limit_source)
+          : '',
+      };
+    }
   } catch (error) {
     // A reply that is not JSON tells us no more than the status did.
   }
-  return '';
+  return { message: '', source: '' };
+}
+
+/**
+ * The day's free requests are used up. A model's own daily cap (otherModel)
+ * leaves the other free models worth asking, so it carries the busy mark.
+ */
+function dayLimitError(at, otherModel) {
+  const error = new TypeError(freeDayMessage(at));
+  error.day = true;
+  if (otherModel) error.busy = true;
+  return error;
 }
 
 /** The instant a free-model limit resets, in milliseconds, or 0 when not given. */
@@ -406,7 +441,7 @@ function resetTime(response) {
 function freeDayMessage(at) {
   if (at > 0) {
     const when = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    return `The free requests for today are used up. They reset at ${when}.`;
+    return `The free requests for today are used up. They reset at ${when}. Adding 10 credits on OpenRouter raises this to 1000 a day.`;
   }
-  return 'The free requests for today are used up. They reset at midnight UTC.';
+  return 'The free requests for today are used up. They reset at midnight UTC. Adding 10 credits on OpenRouter raises this to 1000 a day.';
 }
