@@ -265,7 +265,7 @@ test('a tidy sends only the rows and gets one clean name back for each, by numbe
 test('a tidy takes names back with quotes, bullets and a repeated amount cleaned off', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => jsonResponse({
-    choices: [{ message: { content: '**1) “The Coffee Shop.”**\n- 2. Maple Corner Mall | 8.90 CAD' } }],
+    choices: [{ message: { content: '**1) “Coffee.”**\n- 2. Maple Corner Mall | 8.90 CAD' } }],
   });
   let names;
   try {
@@ -276,7 +276,81 @@ test('a tidy takes names back with quotes, bullets and a repeated amount cleaned
   } finally {
     globalThis.fetch = original;
   }
-  assert.deepEqual(names, ['The Coffee Shop', 'Maple Corner Mall']);
+  assert.deepEqual(names, ['Coffee', 'Maple Corner Mall']);
+});
+
+test('a model outline is not taken for shop names', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{ message: { content: '1. Analyze User Input\n2. Examine Each Row' } }],
+  });
+  try {
+    await assert.rejects(
+      () => aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+        { name: 'Shell', amountText: '12.27', currencyCode: 'CAD' },
+        { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
+      ]),
+      /could not be read/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('an outline before the tidied names is skipped for the names', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{
+      message: {
+        content: '1. Analyze User Input\n2. Examine Each Row\n1. Coffee\n2. Guru India Restaurant',
+      },
+    }],
+  });
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['Coffee', 'Guru India Restaurant']);
+});
+
+test('a tidy takes one name per line when the model drops the numbers', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{ message: { content: 'Coffee\nGuru India Restaurant' } }],
+  });
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['Coffee', 'Guru India Restaurant']);
+});
+
+test('a model that only reasoned leaves the tidy as read', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{ message: { content: '', reasoning: '1. Coffee\n2. Guru India Restaurant' } }],
+  });
+  try {
+    await assert.rejects(
+      () => aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+        { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+        { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
+      ]),
+      /answered with nothing/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test('a tidy whose answer cannot be read leaves the rows as they were', async () => {

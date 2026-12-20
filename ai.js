@@ -70,10 +70,11 @@ export function aiSettings(input = {}) {
  */
 export async function aiAsk(settings, system, message, options = {}) {
   const maxTokens = Math.max(1, Math.round(Number(options.maxTokens) || MAX_TOKENS));
+  const allowReasoning = Boolean(options.allowReasoning);
   const model = String(settings && settings.model ? settings.model : DEFAULT_AI_MODEL);
 
   try {
-    return await askModel(settings, model, system, message, maxTokens);
+    return await askModel(settings, model, system, message, maxTokens, allowReasoning);
   } catch (error) {
     if (!error || !error.busy || !isFreeModel(model)) throw error;
 
@@ -85,7 +86,7 @@ export async function aiAsk(settings, system, message, options = {}) {
     for (const next of FALLBACK_AI_MODELS) {
       if (next === model) continue;
       try {
-        return await askModel(settings, next, system, message, maxTokens);
+        return await askModel(settings, next, system, message, maxTokens, allowReasoning);
       } catch (again) {
         if (!again || !again.busy) throw again;
       }
@@ -99,7 +100,7 @@ function isFreeModel(model) {
   return model.endsWith(':free') || model === FREE_ROUTER;
 }
 
-async function askModel(settings, model, system, message, maxTokens) {
+async function askModel(settings, model, system, message, maxTokens, allowReasoning = false) {
   const body = {
     model,
     messages: [
@@ -148,8 +149,11 @@ async function askModel(settings, model, system, message, maxTokens) {
 
   const answer = data && data.choices && data.choices[0] && data.choices[0].message;
   // A model that thinks aloud may spend its whole budget on reasoning and send
-  // no content; the reasoning is still the model's words, so it counts.
-  const content = answer ? (textOf(answer.content) || textOf(answer.reasoning)) : '';
+  // no content; for a check that reasoning is still the model's answer, but a
+  // tidy or a review needs what the model meant to say.
+  const content = answer
+    ? (textOf(answer.content) || (allowReasoning ? textOf(answer.reasoning) : ''))
+    : '';
   if (!content) throw new TypeError('The model answered with nothing. Try again.');
   return content;
 }
@@ -164,7 +168,7 @@ export async function aiCheck(settings) {
     settings,
     'You are checking a connection. Answer in one word.',
     'Reply with OK.',
-    { maxTokens: 16 },
+    { maxTokens: 16, allowReasoning: true },
   );
 }
 
@@ -193,19 +197,45 @@ export async function aiTidy(settings, rows = []) {
 
   const reply = await aiAsk(
     settings,
-    'You tidy shop names from a card statement. Answer with one numbered line per row: just the shop name, with no amount, date, processor prefix or store number. Repeat a name unchanged when it is already clean.',
+    'You clean up shop names from a card statement. Reply with only one line per row, numbered the same way and in the same order: each line is just the shop name. Do not write steps, headings or explanations. Remove payment prefixes like SQ * or PP*, store numbers and trailing city names, and keep a name unchanged when it is already clean. For example, "1. SQ *COFFEE 123 | 4.50 CAD" is answered "1. Coffee".',
     numbered.map((entry) => entry.line).join('\n'),
+    { maxTokens: Math.min(400, 60 + numbered.length * 20) },
   );
 
-  const found = new Map();
-  for (const raw of String(reply || '').split(/\r?\n/)) {
-    const line = raw.replace(/\*\*/g, '').replace(/^\s*(?:[-*•]\s+)?/, '').trim();
+  // A thinking model may put its outline in tags or before the answer; those
+  // lines are kept only when they read like a tidying of the shop on the row.
+  const cleaned = String(reply || '').replace(/<think>[\s\S]*?<\/think>/gi, '');
+  const candidates = new Map();
+  for (const raw of cleaned.split(/\r?\n/)) {
+    const line = raw.replace(/<[^>]+>/g, '').replace(/\*\*/g, '').replace(/^\s*(?:[-*•]\s+)?/, '').trim();
     const match = /^(\d{1,3})\s*[.):\u2013\u2014-]\s*(.+)$/.exec(line);
     if (!match) continue;
     const at = Number(match[1]) - 1;
-    if (!Number.isInteger(at) || at < 0 || at >= numbered.length || found.has(at)) continue;
+    if (!Number.isInteger(at) || at < 0 || at >= numbered.length) continue;
     const name = cleanShopName(match[2]);
-    if (name) found.set(at, name);
+    if (!name || !looksTidied(originals[numbered[at].index], name)) continue;
+    const list = candidates.get(at) || [];
+    list.push(name);
+    candidates.set(at, list);
+  }
+
+  const found = new Map();
+  for (const [at, list] of candidates) {
+    const original = originals[numbered[at].index];
+    found.set(at, list.find((name) => name !== original) || list[0]);
+  }
+
+  if (found.size === 0) {
+    // Some models drop the numbers: take one name per line, in order, when
+    // there is exactly one line per row and each reads like its own shop.
+    const lines = cleaned
+      .split(/\r?\n/)
+      .map((line) => cleanShopName(line.replace(/^\s*(?:[-*•]\s+)?/, '')))
+      .filter(Boolean);
+    if (lines.length === numbered.length
+      && numbered.every((entry, at) => looksTidied(originals[entry.index], lines[at]))) {
+      numbered.forEach((entry, at) => found.set(at, lines[at]));
+    }
   }
   if (found.size === 0) throw new TypeError('The model sent an answer that could not be read.');
 
@@ -224,6 +254,38 @@ function cleanShopName(text) {
     .trim();
   if (!name || !/[A-Za-z0-9]/.test(name)) return '';
   return name.length > 60 ? name.slice(0, 60).trim() : name;
+}
+
+/** Lower-case, without accents or punctuation, so spelling and prefixes are not the test. */
+function foldedShop(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * True when `name` could be a tidying of `from`: the same shop with its
+ * prefixes, numbers or cities trimmed off, or the same words abbreviated.
+ * A reply about something else entirely (a model's own outline, say) is not one.
+ */
+function looksTidied(from, name) {
+  const original = foldedShop(from);
+  const tidied = foldedShop(name);
+  if (!original || !tidied) return false;
+  if (original === tidied || original.includes(tidied) || tidied.includes(original)) return true;
+
+  const wordsOriginal = original.split(' ').filter((word) => word.length > 1);
+  const wordsTidied = tidied.split(' ').filter((word) => word.length > 1);
+  if (wordsOriginal.length === 0 || wordsTidied.length === 0) return false;
+
+  return wordsTidied.every((word) => (
+    wordsOriginal.some((other) => word === other
+      || (Math.min(word.length, other.length) >= 4
+        && (word.startsWith(other) || other.startsWith(word))))
+  ));
 }
 
 /** The words of a reply, whether the service sent one string or parts. */
