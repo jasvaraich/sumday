@@ -325,11 +325,12 @@ export function forgetField() {
  * ------------------------------------------------------------------------- */
 
 /**
- * The AI settings — a free OpenRouter key and the model id to use — live under
- * their own key, never inside the ledger document, so a backup file or the
- * vault never carries the key and a restore never writes over it.
+ * The AI settings — a free OpenRouter key and model id, and a free Google AI
+ * Studio key and model id that stand in when OpenRouter cannot answer — live
+ * under their own key, never inside the ledger document, so a backup file or
+ * the vault never carries a key and a restore never writes over it.
  *
- * @returns {{key: string, model: string}|null}
+ * @returns {{key: string, model: string, geminiKey: string, geminiModel: string}|null}
  */
 export function loadAi() {
   try {
@@ -337,11 +338,14 @@ export function loadAi() {
     if (!raw) return null;
     const stored = JSON.parse(raw);
     if (!stored || typeof stored !== 'object') return null;
-    const { key, model } = stored;
-    if (typeof key !== 'string' || !key) return null;
+    const key = typeof stored.key === 'string' ? stored.key : '';
+    const geminiKey = typeof stored.geminiKey === 'string' ? stored.geminiKey : '';
+    if (!key && !geminiKey) return null;
     return {
       key,
-      model: typeof model === 'string' ? model : '',
+      model: typeof stored.model === 'string' ? stored.model : '',
+      geminiKey,
+      geminiModel: typeof stored.geminiModel === 'string' ? stored.geminiModel : '',
     };
   } catch (error) {
     return null;
@@ -354,6 +358,8 @@ export function saveAi(settings) {
     localStorage.setItem(AI_KEY, JSON.stringify({
       key: settings.key,
       model: settings.model,
+      geminiKey: settings.geminiKey || '',
+      geminiModel: settings.geminiModel || '',
     }));
     return true;
   } catch (error) {

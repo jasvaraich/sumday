@@ -1,24 +1,37 @@
 /**
- * SumDay — the AI: one free OpenRouter model, asked one thing at a time.
+ * SumDay — the AI: free models asked one thing at a time.
  *
- * Nothing here touches the DOM or the ledger. Settings are { key, model }: the
- * key is the person's own free OpenRouter key, kept on the phone with the other
- * settings, and the model is a free model's id (a `:free` id on OpenRouter).
+ * Nothing here touches the DOM or the ledger. Settings are { key, model,
+ * geminiKey, geminiModel }: OpenRouter is asked first with the person's own
+ * free key, and Google AI Studio's free model stands in when OpenRouter
+ * cannot answer. Both keys are kept on the phone with the other settings.
  * The one request is an OpenAI-compatible chat completion: a short system
- * line, the message, and a few dozen words back at most. It is sent only when
- * a button is tapped; with no key nothing leaves the phone.
+ * line, the message, and a few dozen words back at most. It is sent only
+ * when a button is tapped; with no key nothing leaves the phone.
  */
 
-const API = 'https://openrouter.ai/api/v1/chat/completions';
+const OPENROUTER_API = 'https://openrouter.ai/api/v1/chat/completions';
+const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const KEY_RE = /^[A-Za-z0-9_.-]{20,}$/;
+const GEMINI_KEY_RE = /^AIza[0-9A-Za-z_-]{20,}$/;
 const MODEL_RE = /^\S+\/\S+$/;
+const GEMINI_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const TIMEOUT_MS = 45000;
 
 /** The most words the model is allowed to send back: a few dozen, no more. */
 const MAX_TOKENS = 120;
 
+/**
+ * Gemini reasons before it answers, and those tokens count against the same
+ * cap, so a Gemini request is given room to think and still reply.
+ */
+const GEMINI_MIN_TOKENS = 1024;
+
 /** A free OpenRouter model — the one the field starts with until it is changed. */
 export const DEFAULT_AI_MODEL = 'google/gemma-4-31b-it:free';
+
+/** A free Google AI Studio model — the fallback's default until it is changed. */
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 /** The Free Models Router: a free id that fans out across free models. */
 const FREE_ROUTER = 'openrouter/free';
@@ -42,49 +55,114 @@ const TIDY_MODELS = [
   'google/gemma-4-26b-a4b-it:free',
 ];
 
+/** Another free Google AI Studio model, asked when the chosen one cannot answer. */
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.1-flash-lite',
+];
+
+/** The two services: one free key each, both OpenAI-compatible. */
+const OPENROUTER = {
+  id: 'openrouter',
+  name: 'OpenRouter',
+  api: OPENROUTER_API,
+  dayResets: 'midnight UTC',
+  dayHint: ' Adding 10 credits on OpenRouter raises this to 1000 a day.',
+};
+
+const GEMINI = {
+  id: 'gemini',
+  name: 'Google AI Studio',
+  api: GEMINI_API,
+  dayResets: 'midnight Pacific',
+  dayHint: '',
+};
+
 /**
- * Settings from what was typed: the key and the model id, trimmed. An empty
- * model takes the free default. Throws a TypeError saying what is wrong, in
- * words, for the person typing it.
+ * Settings from what was typed: both keys and both model ids, trimmed. An empty
+ * model takes that service's free default. At least one key is needed: the
+ * Google AI Studio key is the fallback, not a replacement for OpenRouter.
+ * Throws a TypeError saying what is wrong, in words, for the person typing it.
  *
- * @returns {{key: string, model: string}}
+ * @returns {{key: string, model: string, geminiKey: string, geminiModel: string}}
  */
 export function aiSettings(input = {}) {
   const key = String(input.key || '').trim();
-  if (!key) {
-    throw new TypeError('Paste a free OpenRouter key first.');
+  const geminiKey = String(input.geminiKey || '').trim();
+  if (!key && !geminiKey) {
+    throw new TypeError('Paste a free OpenRouter key, or a Google AI Studio key as the fallback.');
   }
-  if (!KEY_RE.test(key)) {
+  if (key && !KEY_RE.test(key)) {
     throw new TypeError('That does not look like an OpenRouter key. Copy the whole thing, starting with sk-or-v1-.');
+  }
+  if (geminiKey && !GEMINI_KEY_RE.test(geminiKey)) {
+    throw new TypeError('That does not look like a Google AI Studio key. Copy the whole thing, starting with AIza.');
   }
 
   const model = String(input.model || '').trim() || DEFAULT_AI_MODEL;
   if (!MODEL_RE.test(model)) {
     throw new TypeError('That does not look like a model id. Copy one from OpenRouter, like google/gemma-4-31b-it:free.');
   }
-  return { key, model };
+  const geminiModel = String(input.geminiModel || '').trim() || DEFAULT_GEMINI_MODEL;
+  if (!GEMINI_MODEL_RE.test(geminiModel)) {
+    throw new TypeError('That does not look like a Google AI Studio model id, like gemini-3.5-flash-lite.');
+  }
+  return { key, model, geminiKey, geminiModel };
 }
 
 /**
  * Ask the model one thing and get its words back: one OpenAI-compatible chat
  * request with one short system line, the message, and a cap on the answer.
- * Throws a TypeError whose message is a plain sentence the page can show as
- * it is: no key, no signal, a refused key, a busy model, or no words back.
+ * OpenRouter is asked first, and Google AI Studio's free model only when
+ * OpenRouter cannot answer and its key is saved. Throws a TypeError whose
+ * message is a plain sentence the page can show as it is: no key, no signal,
+ * a refused key, a busy model, or no words back.
  *
- * @param {{key: string, model: string}} settings
+ * @param {{key: string, model: string, geminiKey?: string, geminiModel?: string}} settings
  * @param {string} system    The one short line that sets how it should answer.
  * @param {string} message   What to ask.
  * @param {{maxTokens?: number, allowReasoning?: boolean, model?: string, fallbacks?: string[]}} [options]
  * @returns {Promise<string>}
  */
 export async function aiAsk(settings, system, message, options = {}) {
-  const maxTokens = Math.max(1, Math.round(Number(options.maxTokens) || MAX_TOKENS));
-  const allowReasoning = Boolean(options.allowReasoning);
+  const ask = {
+    system,
+    message,
+    maxTokens: Math.max(1, Math.round(Number(options.maxTokens) || MAX_TOKENS)),
+    allowReasoning: Boolean(options.allowReasoning),
+  };
   const model = String(options.model || (settings && settings.model) || DEFAULT_AI_MODEL);
   const fallbacks = options.fallbacks === undefined ? FALLBACK_AI_MODELS : options.fallbacks;
 
+  const failures = [];
+  if (settings && settings.key) {
+    try {
+      return await askOpenRouter(settings.key, model, fallbacks, ask);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (settings && settings.geminiKey) {
+    try {
+      return await askGemini(settings.geminiKey, geminiModelOf(settings), ask);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length === 0) {
+    throw new TypeError('Paste a free OpenRouter key, or a Google AI Studio key as the fallback.');
+  }
+  if (failures.length === 1) throw failures[0];
+  throw bothFailed(failures[0], failures[1]);
+}
+
+/**
+ * Ask OpenRouter one thing: the chosen model first, and each other free model
+ * once when it is busy or at its own daily cap. The account's own daily
+ * allowance and the minute's limit stop the whole service without a retry.
+ */
+async function askOpenRouter(key, model, fallbacks, ask) {
   try {
-    return await askModel(settings, model, system, message, maxTokens, allowReasoning);
+    return await askModel(OPENROUTER, key, model, ask);
   } catch (error) {
     if (!error || !error.busy || !isFreeModel(model) || !Array.isArray(fallbacks)) throw error;
 
@@ -98,7 +176,7 @@ export async function aiAsk(settings, system, message, options = {}) {
     for (const next of fallbacks) {
       if (next === model) continue;
       try {
-        return await askModel(settings, next, system, message, maxTokens, allowReasoning);
+        return await askModel(OPENROUTER, key, next, ask);
       } catch (again) {
         if (!again || !again.busy) throw again;
         if (again.day) day = again;
@@ -111,17 +189,54 @@ export async function aiAsk(settings, system, message, options = {}) {
   }
 }
 
+/** Ask Google AI Studio's fallback: its chosen free model, then the other one. */
+async function askGemini(key, chosen, ask) {
+  const models = [chosen];
+  for (const model of GEMINI_FALLBACK_MODELS) if (!models.includes(model)) models.push(model);
+
+  let lastError = null;
+  for (const model of models) {
+    try {
+      return await askModel(GEMINI, key, model, ask);
+    } catch (error) {
+      lastError = error;
+      // A busy or over-limit model leaves the other one worth asking; a
+      // refused key does not.
+      if (error && error.busy) continue;
+      throw error;
+    }
+  }
+  throw lastError || new TypeError('Google AI Studio did not answer. Try again.');
+}
+
 /** True for a model id that OpenRouter serves at no cost. */
 function isFreeModel(model) {
   return model.endsWith(':free') || model === FREE_ROUTER;
 }
 
-async function askModel(settings, model, system, message, maxTokens, allowReasoning = false) {
+/** The Google AI Studio model to ask, which is a free one unless it was changed. */
+function geminiModelOf(settings) {
+  return String(settings && settings.geminiModel ? settings.geminiModel : DEFAULT_GEMINI_MODEL);
+}
+
+/**
+ * One chat completion on one service.
+ *
+ * @param {{id: string, name: string, api: string}} provider
+ * @param {string} key
+ * @param {string} model
+ * @param {{system: string, message: string, maxTokens: number, allowReasoning: boolean}} ask
+ * @returns {Promise<string>}
+ */
+async function askModel(provider, key, model, ask) {
+  const maxTokens = provider.id === GEMINI.id
+    ? Math.max(ask.maxTokens, GEMINI_MIN_TOKENS)
+    : ask.maxTokens;
   const body = {
     model,
     messages: [
-      { role: 'system', content: String(system || '') },
-      { role: 'user', content: String(message || '') },
+      { role: 'system', content: String(ask.system || '') },
+      { role: 'user', content: String(ask.message || '') },
     ],
     max_tokens: maxTokens,
   };
@@ -131,10 +246,10 @@ async function askModel(settings, model, system, message, maxTokens, allowReason
 
   let response;
   try {
-    response = await fetch(API, {
+    response = await fetch(provider.api, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${settings && settings.key ? settings.key : ''}`,
+        Authorization: `Bearer ${key || ''}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
@@ -149,7 +264,7 @@ async function askModel(settings, model, system, message, maxTokens, allowReason
     clearTimeout(timer);
   }
 
-  if (!response.ok) throw await errorFor(response);
+  if (!response.ok) throw await errorFor(provider, response);
 
   let data;
   try {
@@ -158,17 +273,24 @@ async function askModel(settings, model, system, message, maxTokens, allowReason
     throw new TypeError('The model sent an answer that could not be read.');
   }
 
-  if (data && data.error) {
-    const detail = data.error.message ? String(data.error.message) : '';
+  // Google AI Studio's OpenAI-compatible endpoint can wrap its reply in a
+  // list; take the one reply out of it before reading it.
+  const payload = Array.isArray(data)
+    ? (data.find((entry) => entry && (entry.choices || entry.error)) || data[0])
+    : data;
+
+  if (payload && payload.error) {
+    const detail = payload.error.message ? String(payload.error.message) : '';
     throw new TypeError(detail || 'The model could not answer. Try again.');
   }
 
-  const answer = data && data.choices && data.choices[0] && data.choices[0].message;
+  const answer = payload && payload.choices && payload.choices[0] && payload.choices[0].message;
   // A model that thinks aloud may spend its whole budget on reasoning and send
   // no content; for a check that reasoning is still the model's answer, but a
   // tidy or a review needs what the model meant to say.
   const content = answer
-    ? (textOf(answer.content) || (allowReasoning ? textOf(answer.reasoning) : ''))
+    ? (textOf(answer.content)
+      || (ask.allowReasoning ? (textOf(answer.reasoning) || textOf(answer.reasoning_content)) : ''))
     : '';
   if (!content) throw new TypeError('The model answered with nothing. Try again.');
   return content;
@@ -193,10 +315,11 @@ export async function aiCheck(settings) {
  * and currency go — never a transaction already in the ledger and never the
  * account id — and one clean name comes back per row. A free model whose
  * answer does not fit the rows is followed by the next plain-answering free
- * model; a row left as it was comes back as it was. Throws a TypeError with
- * the plain reason when no answer can be read.
+ * model, and Google AI Studio's free model stands in when OpenRouter cannot
+ * answer; a row left as it was comes back as it was. Throws a TypeError
+ * with the plain reason when no answer can be read.
  *
- * @param {{key: string, model: string}} settings
+ * @param {{key: string, model: string, geminiKey?: string, geminiModel?: string}} settings
  * @param {{name?: string, amountText?: string, currencyCode?: string}[]} rows
  * @returns {Promise<string[]>} One name for each row, in order.
  */
@@ -214,33 +337,66 @@ export async function aiTidy(settings, rows = []) {
 
   const system = 'You clean up shop names from a card statement. Reply with only one line per row, numbered the same way and in the same order: each line is just the shop name. Do not write steps, headings or explanations. Remove payment prefixes like SQ * or PP*, store numbers and trailing city names, and keep a name unchanged when it is already clean. For example, "1. SQ *COFFEE 123 | 4.50 CAD" is answered "1. Coffee".';
   const message = numbered.map((entry) => entry.line).join('\n');
+  const ask = { system, message, maxTokens: 1024, allowReasoning: true };
 
   // A free model can answer oddly — an outline, a refusal, an empty answer —
-  // so each plain-answering free model is asked in turn until one's names fit.
-  let lastError = null;
-  for (const model of tidyModels(settings)) {
-    let reply;
-    try {
-      reply = await aiAsk(settings, system, message, {
-        model,
-        fallbacks: [],
-        maxTokens: 1024,
-        allowReasoning: true,
-      });
-    } catch (error) {
-      lastError = error;
-      if (error && error.busy) continue;
-      throw error;
+  // so each plain-answering free model is asked in turn until one's names fit,
+  // and Google AI Studio is asked only when OpenRouter cannot answer.
+  const failures = [];
+  for (const plan of tidyPlans(settings)) {
+    let failure = null;
+    let day = null;
+    let busyEvery = true;
+    for (const model of plan.models) {
+      let reply;
+      try {
+        reply = await askModel(plan.provider, plan.key, model, ask);
+      } catch (error) {
+        failure = error;
+        if (error && error.day) day = error;
+        // A busy model, or one at its own daily cap, leaves the next one
+        // worth asking; a refused key or the account's limited day does not.
+        if (error && error.busy) continue;
+        busyEvery = false;
+        break;
+      }
+      busyEvery = false;
+      const names = tidyNamesFrom(reply, originals, numbered);
+      if (names) return names;
+      failure = new TypeError('The model sent an answer that could not be read.');
     }
 
-    const names = tidyNamesFrom(reply, originals, numbered);
-    if (names) return names;
-    lastError = new TypeError('The model sent an answer that could not be read.');
+    if (day) {
+      failure = day;
+    } else if (failure && busyEvery && plan.provider.id === OPENROUTER.id
+      && plan.models.some(isFreeModel)) {
+      const busy = new TypeError('The free models are busy right now. Wait a moment and try again.');
+      busy.busy = true;
+      failure = busy;
+    }
+    if (failure) failures.push(failure);
   }
-  throw lastError || new TypeError('The model sent an answer that could not be read.');
+
+  if (failures.length === 0) throw new TypeError('The model sent an answer that could not be read.');
+  if (failures.length === 1) throw failures[0];
+  throw bothFailed(failures[0], failures[1]);
 }
 
-/** The models to ask for a tidy: the chosen free one, then the plain-answering free ones. */
+/** What a tidy asks, in order: each OpenRouter free model, then Google AI Studio. */
+function tidyPlans(settings) {
+  const plans = [];
+  if (settings && settings.key) {
+    plans.push({ provider: OPENROUTER, key: settings.key, models: tidyModels(settings) });
+  }
+  if (settings && settings.geminiKey) {
+    const models = [geminiModelOf(settings)];
+    for (const model of GEMINI_FALLBACK_MODELS) if (!models.includes(model)) models.push(model);
+    plans.push({ provider: GEMINI, key: settings.geminiKey, models });
+  }
+  return plans;
+}
+
+/** The OpenRouter models to ask for a tidy: the chosen free one, then the plain ones. */
 function tidyModels(settings) {
   const chosen = String(settings && settings.model ? settings.model : DEFAULT_AI_MODEL);
   if (!isFreeModel(chosen)) return [chosen];
@@ -355,7 +511,20 @@ function textOf(content) {
     .trim();
 }
 
-async function errorFor(response) {
+/** Both services failed: say why each one did. */
+function bothFailed(primary, secondary) {
+  const first = primary && primary.message ? primary.message : String(primary);
+  const second = secondary && secondary.message ? secondary.message : String(secondary);
+  return new TypeError(`${OPENROUTER.name}: ${first} ${GEMINI.name}: ${second}`);
+}
+
+async function errorFor(provider, response) {
+  const { message: said, source } = await errorSaid(response);
+  if (provider.id === GEMINI.id) return geminiErrorFor(response, said);
+  return openRouterErrorFor(response, said, source);
+}
+
+function openRouterErrorFor(response, said, source) {
   if (response.status === 401) {
     return new TypeError('OpenRouter refused that key. Check it is right, and that it has not been revoked.');
   }
@@ -369,7 +538,6 @@ async function errorFor(response) {
     return new TypeError('OpenRouter cannot find that model id, or it is not free. Check the id on openrouter.ai.');
   }
   if (response.status === 429) {
-    const { message: said, source } = await errorSaid(response);
     if (/per[- ]min|per minute|limit_rpm|free[- ]models[- ]per[- ]min/i.test(said)) {
       return new TypeError('The free model allows 20 requests a minute. Wait a minute and try again.');
     }
@@ -401,15 +569,51 @@ async function errorFor(response) {
   return new TypeError(`OpenRouter said ${response.status}.`);
 }
 
+function geminiErrorFor(response, said) {
+  const status = response.status;
+  if (status === 401 || status === 403
+    || (status === 400 && /api[-_ ]?key|unauth|permission|credential/i.test(said))) {
+    return new TypeError('Google AI Studio refused that key. Check it is right, and that the Gemini API is enabled for it.');
+  }
+  if (status === 404 || /model.+(?:not found|does not exist)/i.test(said)) {
+    return new TypeError('Google AI Studio cannot find that model id. Check the id in Google AI Studio.');
+  }
+  if (status === 429) {
+    if (/per[- ]min|per minute|\brpm\b/i.test(said)) {
+      const error = new TypeError('Google AI Studio allows only a few free requests a minute. Wait a minute and try again.');
+      error.busy = true;
+      return error;
+    }
+    if (/quota|resource_exhausted|per[- ]day|per day|daily|\brpd\b/i.test(said)) {
+      // Gemini's free daily limits are per model, so the fallback model is
+      // still worth one ask.
+      return dayLimitError(0, true, GEMINI);
+    }
+    const error = new TypeError('Google AI Studio is busy right now. Wait a moment and try again.');
+    error.busy = true;
+    return error;
+  }
+  if (status === 400) {
+    return new TypeError('Google AI Studio did not accept that request. Check the model id, or try another one.');
+  }
+  if (status >= 500) {
+    return new TypeError('Google AI Studio is not answering right now. Try again in a moment.');
+  }
+  return new TypeError(`Google AI Studio said ${status}.`);
+}
+
 /** What the service said in its error reply, and the limit it named, when JSON at all. */
 async function errorSaid(response) {
   try {
     const data = await response.json();
-    if (data && data.error) {
+    const item = Array.isArray(data)
+      ? (data.find((entry) => entry && entry.error) || data[0])
+      : data;
+    if (item && item.error) {
       return {
-        message: data.error.message ? String(data.error.message) : '',
-        source: data.error.metadata && data.error.metadata.limit_source
-          ? String(data.error.metadata.limit_source)
+        message: item.error.message ? String(item.error.message) : '',
+        source: item.error.metadata && item.error.metadata.limit_source
+          ? String(item.error.metadata.limit_source)
           : '',
       };
     }
@@ -423,8 +627,8 @@ async function errorSaid(response) {
  * The day's free requests are used up. A model's own daily cap (otherModel)
  * leaves the other free models worth asking, so it carries the busy mark.
  */
-function dayLimitError(at, otherModel) {
-  const error = new TypeError(freeDayMessage(at));
+function dayLimitError(at, otherModel, provider = OPENROUTER) {
+  const error = new TypeError(freeDayMessage(at, provider));
   error.day = true;
   if (otherModel) error.busy = true;
   return error;
@@ -438,10 +642,11 @@ function resetTime(response) {
 }
 
 /** When the day's free requests are used up, say when they come back. */
-function freeDayMessage(at) {
+function freeDayMessage(at, provider = OPENROUTER) {
+  const hint = provider.dayHint || '';
   if (at > 0) {
     const when = new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-    return `The free requests for today are used up. They reset at ${when}. Adding 10 credits on OpenRouter raises this to 1000 a day.`;
+    return `The free requests for today are used up. They reset at ${when}.${hint}`;
   }
-  return 'The free requests for today are used up. They reset at midnight UTC. Adding 10 credits on OpenRouter raises this to 1000 a day.';
+  return `The free requests for today are used up. They reset at ${provider.dayResets}.${hint}`;
 }

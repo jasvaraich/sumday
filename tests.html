@@ -136,7 +136,7 @@
   import { dayTotals, incomeShare, expenseShare, periodDays, weekTotals, mergeTransactions, recordedMatches, addDays, withShare, MANUAL_DATE_SOURCE } from './ledger.js';
   import { addManualTransaction, setAmounts, addIncome, updateIncome, addSpread, updateSpread, removeSpread } from './storage.js';
   import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
-  import { aiSettings, DEFAULT_AI_MODEL } from './ai.js';
+  import { aiSettings, DEFAULT_AI_MODEL, DEFAULT_GEMINI_MODEL } from './ai.js';
   import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
   import { sampleField } from './field.js';
   import {
@@ -527,11 +527,20 @@
     if (settings.key !== key) return 'the key was not trimmed';
     if (settings.model !== DEFAULT_AI_MODEL) return `model is "${settings.model}"`;
 
+    const geminiKey = 'AIza-test-key-not-a-real';
+    const fallback = aiSettings({ key: '', model: '', geminiKey });
+    if (fallback.geminiKey !== geminiKey) return 'the Google AI Studio key was not kept';
+    if (fallback.geminiModel !== DEFAULT_GEMINI_MODEL) {
+      return `fallback model is "${fallback.geminiModel}"`;
+    }
+
     const accepted = [];
     for (const input of [
       { key: '', model: '' },
       { key: 'short', model: '' },
+      { geminiKey: 'short', model: '' },
       { key, model: 'two words' },
+      { geminiKey, geminiModel: 'two words' },
     ]) {
       try {
         aiSettings(input);

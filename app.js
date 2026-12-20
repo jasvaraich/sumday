@@ -1767,7 +1767,8 @@ function updateImportAddButton() {
 /** Show the Tidy names link only when a free key is saved and rows are waiting. */
 function updateImportTidyButton() {
   const settings = loadAi();
-  const ready = Boolean(settings && settings.key && pendingImport && pendingImport.rows.length > 0);
+  const ready = Boolean(settings && (settings.key || settings.geminiKey)
+    && pendingImport && pendingImport.rows.length > 0);
   els.importTidy.hidden = !ready;
   els.importTidy.disabled = !ready;
   els.importTidy.textContent = tidyingImport ? 'Tidying…' : 'Tidy names';
@@ -1782,9 +1783,9 @@ function updateImportTidyButton() {
 async function tidyImportNames() {
   if (!pendingImport || tidyingImport) return;
   const settings = loadAi();
-  if (!settings || !settings.key) {
+  if (!settings || (!settings.key && !settings.geminiKey)) {
     updateImportTidyButton();
-    setImportStatus('Paste a free OpenRouter key in Data first.', 'error');
+    setImportStatus('Paste a free AI key in Data first.', 'error');
     return;
   }
 

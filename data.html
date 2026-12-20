@@ -70,22 +70,30 @@
 
   <section class="card">
     <h2 class="label">AI</h2>
-    <p class="hint">Optional. The AI parts use a free OpenRouter model: paste a key from openrouter.ai/keys and the model id to ask. The key stays on this phone.</p>
+    <p class="hint">Optional. The AI parts ask a free OpenRouter model first, and a free Google AI Studio model when OpenRouter cannot answer. Paste either key or both. The keys stay on this phone.</p>
 
     <form id="ai-form">
       <div class="field">
-        <label for="ai-key">Key</label>
+        <label for="ai-key">OpenRouter key</label>
         <input id="ai-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="sk-or-v1-…">
       </div>
       <div class="field">
-        <label for="ai-model">Model</label>
+        <label for="ai-model">OpenRouter model</label>
         <input id="ai-model" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="google/gemma-4-31b-it:free">
+      </div>
+      <div class="field">
+        <label for="ai-gemini-key">Google AI Studio key (fallback)</label>
+        <input id="ai-gemini-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="AIza…">
+      </div>
+      <div class="field">
+        <label for="ai-gemini-model">Google AI Studio model</label>
+        <input id="ai-gemini-model" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="gemini-3.5-flash-lite">
       </div>
       <button type="submit" class="block-button">Check</button>
     </form>
 
     <p class="status" id="ai-status" role="status" aria-live="polite"></p>
-    <p class="footnote">The key and the model stay on this phone and never go into a backup file or the vault. Nothing is sent until you tap Check, and then only one tiny prompt goes to OpenRouter.</p>
+    <p class="footnote">The keys and the models stay on this phone and never go into a backup file or the vault. Nothing is sent until you tap Check or Tidy names: then one small prompt goes to OpenRouter, or to Google AI Studio when its key is saved and OpenRouter cannot answer. Google's free tier may use what is sent to improve its products.</p>
   </section>
 
   <section class="card">
@@ -109,6 +117,6 @@
   </footer>
 </div>
 
-<script type="module" src="data.js?v=9"></script>
+<script type="module" src="data.js?v=10"></script>
 </body>
 </html>
