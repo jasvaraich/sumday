@@ -357,6 +357,49 @@ test('a tidy that only reasoned is checked like any answer', async () => {
   assert.deepEqual(names, ['Coffee', 'Guru India Restaurant']);
 });
 
+test('a tidy asks the other plain free model when one answer does not fit', async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    models.push(JSON.parse(options.body).model);
+    if (models.length === 1) {
+      return jsonResponse({ choices: [{ message: { content: '1. Analyze User Input\n2. Examine Each Row' } }] });
+    }
+    return jsonResponse({ choices: [{ message: { content: '1. Coffee\n2. Guru India Restaurant' } }] });
+  };
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['Coffee', 'Guru India Restaurant']);
+  assert.deepEqual(models, [DEFAULT_AI_MODEL, 'google/gemma-4-26b-a4b-it:free']);
+});
+
+test('a tidy does not ask the free router for a careful name list', async () => {
+  const original = globalThis.fetch;
+  const models = [];
+  globalThis.fetch = async (url, options) => {
+    models.push(JSON.parse(options.body).model);
+    return jsonResponse({ choices: [{ message: { content: '1. Coffee\n2. Guru India Restaurant' } }] });
+  };
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: 'openrouter/free' }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      { name: 'Guru India Restaurant', amountText: '15.74', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['Coffee', 'Guru India Restaurant']);
+  assert.deepEqual(models, [DEFAULT_AI_MODEL]);
+});
+
 test('a tidy whose answer cannot be read leaves the rows as they were', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => jsonResponse({

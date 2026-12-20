@@ -34,6 +34,15 @@ const FALLBACK_AI_MODELS = [
 ];
 
 /**
+ * Free models that answer in plain text without thinking first. A tidy asks
+ * these in turn, so one model's odd answer is not the end of it.
+ */
+const TIDY_MODELS = [
+  DEFAULT_AI_MODEL,
+  'google/gemma-4-26b-a4b-it:free',
+];
+
+/**
  * Settings from what was typed: the key and the model id, trimmed. An empty
  * model takes the free default. Throws a TypeError saying what is wrong, in
  * words, for the person typing it.
@@ -65,25 +74,26 @@ export function aiSettings(input = {}) {
  * @param {{key: string, model: string}} settings
  * @param {string} system    The one short line that sets how it should answer.
  * @param {string} message   What to ask.
- * @param {{maxTokens?: number}} [options]
+ * @param {{maxTokens?: number, allowReasoning?: boolean, model?: string, fallbacks?: string[]}} [options]
  * @returns {Promise<string>}
  */
 export async function aiAsk(settings, system, message, options = {}) {
   const maxTokens = Math.max(1, Math.round(Number(options.maxTokens) || MAX_TOKENS));
   const allowReasoning = Boolean(options.allowReasoning);
-  const model = String(settings && settings.model ? settings.model : DEFAULT_AI_MODEL);
+  const model = String(options.model || (settings && settings.model) || DEFAULT_AI_MODEL);
+  const fallbacks = options.fallbacks === undefined ? FALLBACK_AI_MODELS : options.fallbacks;
 
   try {
     return await askModel(settings, model, system, message, maxTokens, allowReasoning);
   } catch (error) {
-    if (!error || !error.busy || !isFreeModel(model)) throw error;
+    if (!error || !error.busy || !isFreeModel(model) || !Array.isArray(fallbacks)) throw error;
 
     // A busy free model is one model's capacity, not the account's: the free
     // limits are per model. Try each other free model once, in order, before
     // saying none of them would answer. A daily or minute limit covers the
     // whole account, and comes back without the busy mark, so it is reported
     // as it is and no request is spent on a retry.
-    for (const next of FALLBACK_AI_MODELS) {
+    for (const next of fallbacks) {
       if (next === model) continue;
       try {
         return await askModel(settings, next, system, message, maxTokens, allowReasoning);
@@ -173,11 +183,12 @@ export async function aiCheck(settings) {
 }
 
 /**
- * Tidy the pending rows' shop names in one batched request: only each row's
- * name, amount and currency go — never a transaction already in the ledger and
- * never the account id — and one clean name comes back per row. A row the model
- * leaves as it was comes back as it was; throws a TypeError with the plain
- * reason when no answer can be read.
+ * Tidy the pending rows' shop names, batched: only each row's name, amount
+ * and currency go — never a transaction already in the ledger and never the
+ * account id — and one clean name comes back per row. A free model whose
+ * answer does not fit the rows is followed by the next plain-answering free
+ * model; a row left as it was comes back as it was. Throws a TypeError with
+ * the plain reason when no answer can be read.
  *
  * @param {{key: string, model: string}} settings
  * @param {{name?: string, amountText?: string, currencyCode?: string}[]} rows
@@ -195,22 +206,59 @@ export async function aiTidy(settings, rows = []) {
   });
   if (numbered.length === 0) return originals;
 
-  const reply = await aiAsk(
-    settings,
-    'You clean up shop names from a card statement. Reply with only one line per row, numbered the same way and in the same order: each line is just the shop name. Do not write steps, headings or explanations. Remove payment prefixes like SQ * or PP*, store numbers and trailing city names, and keep a name unchanged when it is already clean. For example, "1. SQ *COFFEE 123 | 4.50 CAD" is answered "1. Coffee".',
-    numbered.map((entry) => entry.line).join('\n'),
-    // Room for a thinking model to finish thinking and still write its answer:
-    // only the names are read, and only when they look like the same shops.
-    { maxTokens: 1024, allowReasoning: true },
-  );
+  const system = 'You clean up shop names from a card statement. Reply with only one line per row, numbered the same way and in the same order: each line is just the shop name. Do not write steps, headings or explanations. Remove payment prefixes like SQ * or PP*, store numbers and trailing city names, and keep a name unchanged when it is already clean. For example, "1. SQ *COFFEE 123 | 4.50 CAD" is answered "1. Coffee".';
+  const message = numbered.map((entry) => entry.line).join('\n');
 
-  // A thinking model may put its outline in tags or before the answer; those
-  // lines are kept only when they read like a tidying of the shop on the row.
+  // A free model can answer oddly — an outline, a refusal, an empty answer —
+  // so each plain-answering free model is asked in turn until one's names fit.
+  let lastError = null;
+  for (const model of tidyModels(settings)) {
+    let reply;
+    try {
+      reply = await aiAsk(settings, system, message, {
+        model,
+        fallbacks: [],
+        maxTokens: 1024,
+        allowReasoning: true,
+      });
+    } catch (error) {
+      lastError = error;
+      if (error && error.busy) continue;
+      throw error;
+    }
+
+    const names = tidyNamesFrom(reply, originals, numbered);
+    if (names) return names;
+    lastError = new TypeError('The model sent an answer that could not be read.');
+  }
+  throw lastError || new TypeError('The model sent an answer that could not be read.');
+}
+
+/** The models to ask for a tidy: the chosen free one, then the plain-answering free ones. */
+function tidyModels(settings) {
+  const chosen = String(settings && settings.model ? settings.model : DEFAULT_AI_MODEL);
+  if (!isFreeModel(chosen)) return [chosen];
+  const list = chosen === FREE_ROUTER ? [] : [chosen];
+  for (const model of TIDY_MODELS) if (!list.includes(model)) list.push(model);
+  return list;
+}
+
+/** The tidied names a reply gave, by row, or null when it held none that fit. */
+function tidyNamesFrom(reply, originals, numbered) {
   const cleaned = String(reply || '').replace(/<think>[\s\S]*?<\/think>/gi, '');
+  const tidyLine = (raw) => raw
+    .replace(/<[^>]+>/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/^\s*\|/, '')
+    .replace(/\|\s*$/, '')
+    .replace(/^\s*(?:[-*•]\s+)?/, '')
+    .trim();
+
+  // One numbered line per row; a model's own outline lines are not tidying of
+  // the shops on these rows, so looksTidied drops them.
   const candidates = new Map();
   for (const raw of cleaned.split(/\r?\n/)) {
-    const line = raw.replace(/<[^>]+>/g, '').replace(/\*\*/g, '').replace(/^\s*(?:[-*•]\s+)?/, '').trim();
-    const match = /^(\d{1,3})\s*[.):\u2013\u2014-]\s*(.+)$/.exec(line);
+    const match = /^(\d{1,3})\s*[.):\u2013\u2014|-]\s*(.+)$/.exec(tidyLine(raw));
     if (!match) continue;
     const at = Number(match[1]) - 1;
     if (!Number.isInteger(at) || at < 0 || at >= numbered.length) continue;
@@ -228,19 +276,19 @@ export async function aiTidy(settings, rows = []) {
   }
 
   if (found.size === 0) {
-    // Some models drop the numbers: take one name per line, in order, when
-    // there is exactly one line per row and each reads like its own shop.
+    // No usable numbers (a table, a heading, bullets): take the lines that
+    // read like a tidy of one of the rows, when there is one for each row.
     const lines = cleaned
       .split(/\r?\n/)
-      .map((line) => cleanShopName(line.replace(/^\s*(?:[-*•]\s+)?/, '')))
-      .filter(Boolean);
+      .map((raw) => cleanShopName(tidyLine(raw).replace(/^\s*\d{1,3}\s*[.):\u2013\u2014|-]\s*/, '')))
+      .filter((name) => name && numbered.some((entry) => looksTidied(originals[entry.index], name)));
     if (lines.length === numbered.length
       && numbered.every((entry, at) => looksTidied(originals[entry.index], lines[at]))) {
       numbered.forEach((entry, at) => found.set(at, lines[at]));
     }
   }
-  if (found.size === 0) throw new TypeError('The model sent an answer that could not be read.');
 
+  if (found.size === 0) return null;
   const names = originals.slice();
   for (const [at, name] of found) names[numbered[at].index] = name;
   return names;
