@@ -168,6 +168,64 @@ export async function aiCheck(settings) {
   );
 }
 
+/**
+ * Tidy the pending rows' shop names in one batched request: only each row's
+ * name, amount and currency go — never a transaction already in the ledger and
+ * never the account id — and one clean name comes back per row. A row the model
+ * leaves as it was comes back as it was; throws a TypeError with the plain
+ * reason when no answer can be read.
+ *
+ * @param {{key: string, model: string}} settings
+ * @param {{name?: string, amountText?: string, currencyCode?: string}[]} rows
+ * @returns {Promise<string[]>} One name for each row, in order.
+ */
+export async function aiTidy(settings, rows = []) {
+  const originals = rows.map((row) => String(row && row.name ? row.name : '').trim());
+  const numbered = [];
+  rows.forEach((row, index) => {
+    const name = originals[index];
+    if (!name) return;
+    const amount = String(row.amountText || '').trim();
+    const currency = String(row.currencyCode || '').trim();
+    numbered.push({ index, line: `${numbered.length + 1}. ${name} | ${amount} ${currency}`.trim() });
+  });
+  if (numbered.length === 0) return originals;
+
+  const reply = await aiAsk(
+    settings,
+    'You tidy shop names from a card statement. Answer with one numbered line per row: just the shop name, with no amount, date, processor prefix or store number. Repeat a name unchanged when it is already clean.',
+    numbered.map((entry) => entry.line).join('\n'),
+  );
+
+  const found = new Map();
+  for (const raw of String(reply || '').split(/\r?\n/)) {
+    const line = raw.replace(/\*\*/g, '').replace(/^\s*(?:[-*•]\s+)?/, '').trim();
+    const match = /^(\d{1,3})\s*[.):\u2013\u2014-]\s*(.+)$/.exec(line);
+    if (!match) continue;
+    const at = Number(match[1]) - 1;
+    if (!Number.isInteger(at) || at < 0 || at >= numbered.length || found.has(at)) continue;
+    const name = cleanShopName(match[2]);
+    if (name) found.set(at, name);
+  }
+  if (found.size === 0) throw new TypeError('The model sent an answer that could not be read.');
+
+  const names = originals.slice();
+  for (const [at, name] of found) names[numbered[at].index] = name;
+  return names;
+}
+
+/** A shop name from the model's line: padding, quotes, bullets and a carried amount removed. */
+function cleanShopName(text) {
+  const cut = String(text || '').split('|')[0];
+  const name = cut
+    .replace(/^[\s"'“”‘’*•·]+/, '')
+    .replace(/[\s"'“”‘’*•·.,;:!?]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!name || !/[A-Za-z0-9]/.test(name)) return '';
+  return name.length > 60 ? name.slice(0, 60).trim() : name;
+}
+
 /** The words of a reply, whether the service sent one string or parts. */
 function textOf(content) {
   if (typeof content === 'string') return content.trim();

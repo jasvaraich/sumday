@@ -6,9 +6,10 @@
 
 import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
 import { dayKey, addDays, weekdayOf, dayKeyOf, daysInMonth, dayTotals, searchTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, recordedMatches, MANUAL_DATE_SOURCE } from './ledger.js';
-import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, loadField } from './storage.js';
+import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, loadField, loadAi } from './storage.js';
 import { backupToText } from './backup.js';
 import { vaultWrite } from './vault.js';
+import { aiTidy } from './ai.js';
 
 const els = {
   dayLabel: document.getElementById('day-label'),
@@ -48,6 +49,7 @@ const els = {
   importRows: document.getElementById('import-rows'),
   importStatus: document.getElementById('import-status'),
   importAdd: document.getElementById('import-add'),
+  importTidy: document.getElementById('import-tidy'),
   addOpen: document.getElementById('add-open'),
   incomeOpen: document.getElementById('income-open'),
   addSheet: document.getElementById('add-sheet'),
@@ -130,6 +132,7 @@ let openRow = null; // fingerprint of the transaction whose actions are showing
 // Rows read from a screenshot, waiting on the review sheet.
 let pendingImport = null;
 let openImportRow = -1;
+let tidyingImport = false; // one tidy call at a time while the sheet waits
 
 // Which period the puck shows, and which half of the expense panel is open.
 // Declared here, before the renders that read them, so the App is usable from
@@ -1761,6 +1764,85 @@ function updateImportAddButton() {
   els.importAdd.textContent = count === 1 ? 'Add 1 expense' : `Add ${count} expenses`;
 }
 
+/** Show the Tidy names link only when a free key is saved and rows are waiting. */
+function updateImportTidyButton() {
+  const settings = loadAi();
+  const ready = Boolean(settings && settings.key && pendingImport && pendingImport.rows.length > 0);
+  els.importTidy.hidden = !ready;
+  els.importTidy.disabled = !ready;
+  els.importTidy.textContent = tidyingImport ? 'Tidying…' : 'Tidy names';
+}
+
+/**
+ * One batched request for the pending rows' shop names. Only the names, the
+ * amounts and the currencies go; the ledger stays on the phone. A row whose
+ * name changes shows what it was; a row that stops looking clean is left as
+ * read, with one plain line saying why if the answer cannot be used.
+ */
+async function tidyImportNames() {
+  if (!pendingImport || tidyingImport) return;
+  const settings = loadAi();
+  if (!settings || !settings.key) {
+    updateImportTidyButton();
+    setImportStatus('Paste a free OpenRouter key in Data first.', 'error');
+    return;
+  }
+
+  const current = pendingImport;
+  const rows = current.rows.map((row) => ({
+    name: row.name,
+    amountText: row.amountText,
+    currencyCode: row.currencyCode,
+  }));
+  const beforeNames = current.rows.map((row) => row.name);
+
+  tidyingImport = true;
+  setImportStatus('', '');
+  updateImportTidyButton();
+
+  try {
+    const names = await aiTidy(settings, rows);
+    if (pendingImport !== current) return;
+
+    const tidied = [];
+    current.rows.forEach((row, index) => {
+      const next = names[index];
+      // A name the person changed while the answer was on its way is theirs.
+      if (typeof next !== 'string' || row.name !== beforeNames[index]) return;
+      if (next === row.name.trim()) return;
+      row.tidiedFrom = row.name;
+      row.name = next;
+      tidied.push(index);
+    });
+
+    // The marks run again on the cleaned names: a renamed row that now looks
+    // recorded is left out like one flagged at first read, and can be swiped
+    // back like any other.
+    flagImportMatches();
+    for (const index of tidied) {
+      const row = current.rows[index];
+      if (!row.match) continue;
+      row.autoSkipped = true;
+      row.included = false;
+    }
+
+    renderImportReview();
+    if (tidied.length === 0) {
+      setImportStatus('Every name reads the same as it did.', '');
+    } else {
+      setImportStatus(
+        `Tidied ${tidied.length} name${tidied.length === 1 ? '' : 's'}. Check them before adding.`,
+        'done',
+      );
+    }
+  } catch (error) {
+    if (pendingImport === current) setImportStatus(messageOf(error), 'error');
+  } finally {
+    tidyingImport = false;
+    updateImportTidyButton();
+  }
+}
+
 function importField(labelText, input, id, wide = false) {
   const field = document.createElement('div');
   field.className = wide ? 'field wide' : 'field';
@@ -1804,6 +1886,9 @@ function importRowElement(row, index) {
   name.className = 'txn-name';
   const meta = document.createElement('div');
   meta.className = 'txn-meta';
+  const tidied = document.createElement('div');
+  tidied.className = 'import-tidy-note';
+  tidied.hidden = true;
   const found = document.createElement('div');
   found.className = 'import-match';
   found.hidden = true;
@@ -1856,13 +1941,15 @@ function importRowElement(row, index) {
       : 'No amount';
     found.hidden = !row.match;
     found.textContent = row.match ? importMatchText(row, row.match) : '';
+    tidied.hidden = !row.tidiedFrom;
+    tidied.textContent = row.tidiedFrom ? `Tidied from ${row.tidiedFrom}` : '';
     el.classList.toggle('has-match', Boolean(row.match));
     el.classList.toggle('is-skipped', !row.included);
     updateAction();
   };
   updateSummary();
 
-  main.append(name, meta, found);
+  main.append(name, meta, tidied, found);
   summary.append(main, amount, chevron);
 
   const setIncluded = (included) => {
@@ -2006,6 +2093,7 @@ function importRowElement(row, index) {
   nameInput.autocomplete = 'off';
   nameInput.addEventListener('input', () => {
     row.name = nameInput.value;
+    row.tidiedFrom = '';
     refreshEditedRow();
   });
   const nameField = importField('What', nameInput, `import-name-${index}`, true);
@@ -2060,6 +2148,7 @@ function renderImportReview() {
   els.importRows.textContent = '';
   if (!pendingImport) {
     updateImportAddButton();
+    updateImportTidyButton();
     return;
   }
 
@@ -2070,6 +2159,7 @@ function renderImportReview() {
   });
   els.importRows.append(list);
   updateImportAddButton();
+  updateImportTidyButton();
 }
 
 function openImportReview() {
@@ -2188,6 +2278,7 @@ function saveImport() {
 }
 
 els.importAdd.addEventListener('click', saveImport);
+els.importTidy.addEventListener('click', tidyImportNames);
 
 els.file.addEventListener('change', () => {
   const file = els.file.files && els.file.files[0];
@@ -2238,6 +2329,7 @@ async function readScreenshot(file) {
         included: true,
         match: null,
         autoSkipped: false,
+        tidiedFrom: '',
       })),
     };
 

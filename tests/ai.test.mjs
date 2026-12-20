@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { aiSettings, aiAsk, aiCheck, DEFAULT_AI_MODEL } from '../ai.js';
+import { aiSettings, aiAsk, aiCheck, aiTidy, DEFAULT_AI_MODEL } from '../ai.js';
 
 // Written without 64 hex digits after the prefix, so secret scanning on GitHub
 // never takes this made-up key for a real one.
@@ -235,4 +235,82 @@ test('a refused key, a busy model and no signal each come back as one plain sent
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('a tidy sends only the rows and gets one clean name back for each, by number', async () => {
+  const original = globalThis.fetch;
+  let sent = null;
+  globalThis.fetch = async (url, options) => {
+    sent = JSON.parse(options.body);
+    return jsonResponse({ choices: [{ message: { content: '1. Coffee\n2. Harbour Tickets' } }] });
+  };
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      { name: '', amountText: '3.00', currencyCode: 'CAD' },
+      { name: 'Harbour Tickets', amountText: '24.50', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+
+  assert.deepEqual(names, ['Coffee', '', 'Harbour Tickets']);
+  const message = sent.messages[1].content;
+  assert.match(message, /^1\. SQ \*COFFEE 123 \| 4\.50 CAD$/m);
+  assert.match(message, /^2\. Harbour Tickets \| 24\.50 CAD$/m);
+  assert.ok(!message.includes('3.00'), 'a row with no name is not sent');
+});
+
+test('a tidy takes names back with quotes, bullets and a repeated amount cleaned off', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{ message: { content: '**1) “The Coffee Shop.”**\n- 2. Maple Corner Mall | 8.90 CAD' } }],
+  });
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      { name: 'MAPLE CORNER MALL 042', amountText: '8.90', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['The Coffee Shop', 'Maple Corner Mall']);
+});
+
+test('a tidy whose answer cannot be read leaves the rows as they were', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => jsonResponse({
+    choices: [{ message: { content: 'I could not tidy those, sorry.' } }],
+  });
+  try {
+    await assert.rejects(
+      () => aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+        { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+      ]),
+      /could not be read/i,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('a tidy with no named rows sends nothing at all', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return jsonResponse({});
+  };
+  let names;
+  try {
+    names = await aiTidy({ key: KEY, model: DEFAULT_AI_MODEL }, [
+      { name: '', amountText: '4.50', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['']);
+  assert.equal(calls, 0, 'nothing is sent when there is no name to tidy');
 });

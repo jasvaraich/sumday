@@ -883,12 +883,23 @@ body::after {
 /* A row left out because it looks already recorded explains itself, so it
    stays a little more legible than one left out by hand. */
 .import-item.is-skipped.has-match .import-summary { opacity: 0.72; }
-.import-match {
+.import-match,
+.import-tidy-note {
   margin-top: 2px;
   font-size: 12.5px;
   line-height: 1.35;
   color: var(--ink-3);
   overflow-wrap: anywhere;
+}
+
+/* Tidy names sits beside Add: a quiet word, still a 44-point target. */
+.panel-foot .import-tidy {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 8px;
 }
 
 .import-editor {

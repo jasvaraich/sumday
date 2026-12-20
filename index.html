@@ -14,7 +14,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=40">
+<link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body>
 <div class="sheet">
@@ -197,6 +197,7 @@
     <div class="panel-body import-body" id="import-rows"></div>
     <p class="status import-status" id="import-status" role="status" aria-live="polite"></p>
     <div class="panel-foot">
+      <button type="button" class="link-button import-tidy" id="import-tidy" hidden>Tidy names</button>
       <button type="button" class="block-button" id="import-add">Add expenses</button>
     </div>
   </div>
@@ -306,6 +307,6 @@
 </dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script type="module" src="app.js?v=38"></script>
+<script type="module" src="app.js?v=39"></script>
 </body>
 </html>
