@@ -533,6 +533,10 @@
     if (fallback.geminiModel !== DEFAULT_GEMINI_MODEL) {
       return `fallback model is "${fallback.geminiModel}"`;
     }
+    const aqKey = 'AQ.test-key-not-a-real-key';
+    if (aiSettings({ geminiKey: aqKey }).geminiKey !== aqKey) {
+      return 'a new AQ. Google AI Studio key was not kept';
+    }
 
     const accepted = [];
     for (const input of [

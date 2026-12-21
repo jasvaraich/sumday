@@ -13,7 +13,9 @@
 const OPENROUTER_API = 'https://openrouter.ai/api/v1/chat/completions';
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const KEY_RE = /^[A-Za-z0-9_.-]{20,}$/;
-const GEMINI_KEY_RE = /^AIza[0-9A-Za-z_-]{20,}$/;
+// Standard keys start with AIza; the new auth keys AI Studio issues since
+// May 2026 start with AQ. and are 53 characters long.
+const GEMINI_KEY_RE = /^(?:AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,})$/;
 const MODEL_RE = /^\S+\/\S+$/;
 const GEMINI_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const TIMEOUT_MS = 45000;
@@ -95,7 +97,7 @@ export function aiSettings(input = {}) {
     throw new TypeError('That does not look like an OpenRouter key. Copy the whole thing, starting with sk-or-v1-.');
   }
   if (geminiKey && !GEMINI_KEY_RE.test(geminiKey)) {
-    throw new TypeError('That does not look like a Google AI Studio key. Copy the whole thing, starting with AIza.');
+    throw new TypeError('That does not look like a Google AI Studio key. Open the key and use Copy key; it starts with AIza or AQ.');
   }
 
   const model = String(input.model || '').trim() || DEFAULT_AI_MODEL;
@@ -573,7 +575,7 @@ function geminiErrorFor(response, said) {
   const status = response.status;
   if (status === 401 || status === 403
     || (status === 400 && /api[-_ ]?key|unauth|permission|credential/i.test(said))) {
-    return new TypeError('Google AI Studio refused that key. Check it is right, and that the Gemini API is enabled for it.');
+    return new TypeError('Google AI Studio refused that key. Check it is right, copied in full with Copy key, and that the Gemini API is enabled for it.');
   }
   if (status === 404 || /model.+(?:not found|does not exist)/i.test(said)) {
     return new TypeError('Google AI Studio cannot find that model id. Check the id in Google AI Studio.');

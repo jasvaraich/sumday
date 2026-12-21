@@ -13,6 +13,9 @@ import { aiSettings, aiAsk, aiCheck, aiTidy, DEFAULT_AI_MODEL, DEFAULT_GEMINI_MO
 // never takes this made-up key for a real one.
 const KEY = 'sk-or-v1-test-key-not-a-real-key';
 const GEMINI_KEY = 'AIza-test-key-not-a-real';
+// A new auth key from AI Studio: AQ. and 53 characters, written short here so
+// secret scanning never takes it for a real one.
+const AQ_KEY = 'AQ.test-key-not-a-real-key';
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -46,6 +49,15 @@ test('a key is trimmed, and an empty model takes each free one', () => {
     key: '',
     model: DEFAULT_AI_MODEL,
     geminiKey: GEMINI_KEY,
+    geminiModel: DEFAULT_GEMINI_MODEL,
+  });
+});
+
+test('a new AQ. Google AI Studio key is accepted', () => {
+  assert.deepEqual(aiSettings({ geminiKey: AQ_KEY }), {
+    key: '',
+    model: DEFAULT_AI_MODEL,
+    geminiKey: AQ_KEY,
     geminiModel: DEFAULT_GEMINI_MODEL,
   });
 });
