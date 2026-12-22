@@ -10,6 +10,7 @@ import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, remov
 import { backupToText } from './backup.js';
 import { vaultWrite } from './vault.js';
 import { aiTidy } from './ai.js';
+import { nameFromBook, rememberName, forgetName } from './names.js';
 
 const els = {
   dayLabel: document.getElementById('day-label'),
@@ -1775,10 +1776,35 @@ function updateImportTidyButton() {
 }
 
 /**
- * One batched request for the pending rows' shop names. Only the names, the
- * amounts and the currencies go; the ledger stays on the phone. A row whose
- * name changes shows what it was; a row that stops looking clean is left as
- * read, with one plain line saying why if the answer cannot be used.
+ * Rename each row this phone already has a name for. Returns the indices it
+ * renamed and the ones it already knows, and leaves a row the person typed
+ * alone.
+ */
+function applyYourNames(rows) {
+  const book = ledger.names || [];
+  const named = [];
+  const known = [];
+  rows.forEach((row, index) => {
+    if (row.userEdited) return;
+    const preferred = nameFromBook(book, row.readName || row.name);
+    if (!preferred) return;
+    known.push(index);
+    if (preferred === row.name.trim()) return;
+    row.tidiedFrom = row.name;
+    row.fromBook = true;
+    row.name = preferred;
+    named.push(index);
+  });
+  return { named, known };
+}
+
+/**
+ * Tidy the pending rows' shop names. Your own names, kept on the phone, are
+ * used first; only the rows they do not know go to the AI in one batched
+ * request, and only their names, amounts and currencies go. A name you typed
+ * yourself is left as it is. A row whose name changes shows what it was; a row
+ * that stops looking clean is left as read, with one plain line saying why if
+ * the answer cannot be used.
  */
 async function tidyImportNames() {
   if (!pendingImport || tidyingImport) return;
@@ -1790,35 +1816,32 @@ async function tidyImportNames() {
   }
 
   const current = pendingImport;
-  const rows = current.rows.map((row) => ({
+  const { named, known } = applyYourNames(current.rows);
+  const settled = new Set([...named, ...known]);
+
+  const unknown = [];
+  current.rows.forEach((row, index) => {
+    if (row.userEdited || settled.has(index)) return;
+    unknown.push({ index, row });
+  });
+  const rows = unknown.map(({ row }) => ({
     name: row.name,
     amountText: row.amountText,
     currencyCode: row.currencyCode,
   }));
-  const beforeNames = current.rows.map((row) => row.name);
+  const beforeNames = unknown.map(({ row }) => row.name);
 
   tidyingImport = true;
   setImportStatus('', '');
   updateImportTidyButton();
 
-  try {
-    const names = await aiTidy(settings, rows);
-    if (pendingImport !== current) return;
+  const tidied = named.slice();
 
-    const tidied = [];
-    current.rows.forEach((row, index) => {
-      const next = names[index];
-      // A name the person changed while the answer was on its way is theirs.
-      if (typeof next !== 'string' || row.name !== beforeNames[index]) return;
-      if (next === row.name.trim()) return;
-      row.tidiedFrom = row.name;
-      row.name = next;
-      tidied.push(index);
-    });
-
-    // The marks run again on the cleaned names: a renamed row that now looks
-    // recorded is left out like one flagged at first read, and can be swiped
-    // back like any other.
+  // The marks run again on the renamed rows: a row that now looks recorded is
+  // left out like one flagged at first read, and can be swiped back like any
+  // other. Your names settle first, so the marks are right even if AI cannot
+  // answer.
+  const settle = () => {
     flagImportMatches();
     for (const index of tidied) {
       const row = current.rows[index];
@@ -1826,13 +1849,42 @@ async function tidyImportNames() {
       row.autoSkipped = true;
       row.included = false;
     }
-
     renderImportReview();
+  };
+
+  try {
+    if (tidied.length > 0) settle();
+
+    let asked = false;
+    if (unknown.length > 0) {
+      asked = true;
+      const names = await aiTidy(settings, rows);
+      if (pendingImport !== current) return;
+
+      unknown.forEach(({ index, row }, at) => {
+        const next = names[at];
+        // A name the person changed while the answer was on its way is theirs.
+        if (typeof next !== 'string' || row.name !== beforeNames[at]) return;
+        if (row.userEdited) return;
+        if (next === row.name.trim()) return;
+        row.tidiedFrom = row.name;
+        row.fromBook = false;
+        row.name = next;
+        tidied.push(index);
+      });
+    }
+
+    settle();
     if (tidied.length === 0) {
       setImportStatus('Every name reads the same as it did.', '');
-    } else {
+    } else if (asked) {
       setImportStatus(
         `Tidied ${tidied.length} name${tidied.length === 1 ? '' : 's'}. Check them before adding.`,
+        'done',
+      );
+    } else {
+      setImportStatus(
+        `Named ${tidied.length} name${tidied.length === 1 ? '' : 's'} from your names. Check them before adding.`,
         'done',
       );
     }
@@ -1943,7 +1995,9 @@ function importRowElement(row, index) {
     found.hidden = !row.match;
     found.textContent = row.match ? importMatchText(row, row.match) : '';
     tidied.hidden = !row.tidiedFrom;
-    tidied.textContent = row.tidiedFrom ? `Tidied from ${row.tidiedFrom}` : '';
+    tidied.textContent = row.tidiedFrom
+      ? `${row.fromBook ? 'Your name for' : 'Tidied from'} ${row.tidiedFrom}`
+      : '';
     el.classList.toggle('has-match', Boolean(row.match));
     el.classList.toggle('is-skipped', !row.included);
     updateAction();
@@ -2095,6 +2149,8 @@ function importRowElement(row, index) {
   nameInput.addEventListener('input', () => {
     row.name = nameInput.value;
     row.tidiedFrom = '';
+    row.fromBook = false;
+    row.userEdited = true;
     refreshEditedRow();
   });
   const nameField = importField('What', nameInput, `import-name-${index}`, true);
@@ -2240,6 +2296,26 @@ function saveImport() {
   if (rows.length === 0) return;
 
   const before = snapshot(ledger);
+
+  // What you leave a name as when you add it is remembered on the phone, so
+  // the next import knows it before the AI is asked. Changing a name back to
+  // what was read forgets the old preference for it.
+  let book = ledger.names || [];
+  let learned = 0;
+  for (const row of current.rows) {
+    if (!row.included) continue;
+    const raw = String(row.readName || '').trim();
+    const name = row.name.trim();
+    if (!raw || !name) continue;
+    if (name !== raw) {
+      if (nameFromBook(book, raw) !== name) learned += 1;
+      book = rememberName(book, raw, name);
+    } else {
+      book = forgetName(book, raw);
+    }
+  }
+  if (book !== (ledger.names || [])) ledger = { ...ledger, names: book };
+
   const result = addTransactions(ledger, rows);
   ledger = result.ledger;
 
@@ -2269,6 +2345,7 @@ function saveImport() {
 
   const parts = [`Added ${added} expense${added === 1 ? '' : 's'}`];
   if (skipped > 0) parts.push(`${skipped} already recorded`);
+  if (learned > 0) parts.push(`${learned} name${learned === 1 ? '' : 's'} remembered`);
   setStatus(parts.join(' · '), added > 0 ? 'done' : '');
 
   if (added > 0) {
@@ -2322,6 +2399,7 @@ async function readScreenshot(file) {
       inverted: prepared.inverted,
       rows: rows.map((row) => ({
         name: row.merchant,
+        readName: row.merchant,
         date: row.date || '',
         amountText: textFromCents(Math.round(row.amountCents)),
         currencyCode: row.currencyCode,
@@ -2331,9 +2409,12 @@ async function readScreenshot(file) {
         match: null,
         autoSkipped: false,
         tidiedFrom: '',
+        fromBook: false,
+        userEdited: false,
       })),
     };
 
+    applyYourNames(pendingImport.rows);
     flagImportMatches(true);
 
     setStatus(`Read ${rows.length} row${rows.length === 1 ? '' : 's'} in ${seconds.toFixed(1)} s — check them before adding.`, '');

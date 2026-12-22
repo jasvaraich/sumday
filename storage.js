@@ -15,6 +15,7 @@
 
 import { MANUAL_DATE_SOURCE, fingerprintFor, mergeTransactions, withAmounts } from './ledger.js';
 import { newId, accountIdOf } from './account.js';
+import { cleanNames } from './names.js';
 
 const KEY = 'sumday.v1';
 const VAULT_KEY = 'sumday.vault.v1';
@@ -26,7 +27,7 @@ const VERSION = 1;
 const HEX = /^#[0-9a-f]{6}$/i;
 
 export function emptyLedger() {
-  return { version: VERSION, accountId: newId(), transactions: [], incomes: [], spreads: [] };
+  return { version: VERSION, accountId: newId(), transactions: [], incomes: [], spreads: [], names: [] };
 }
 
 export function loadLedger() {
@@ -41,6 +42,7 @@ export function loadLedger() {
       transactions: Array.isArray(stored.transactions) ? stored.transactions : [],
       incomes: Array.isArray(stored.incomes) ? stored.incomes : [],
       spreads: Array.isArray(stored.spreads) ? stored.spreads : [],
+      names: cleanNames(stored.names),
     };
   } catch (error) {
     return emptyLedger();
@@ -56,6 +58,7 @@ export function saveLedger(ledger) {
       transactions: ledger.transactions,
       incomes: ledger.incomes,
       spreads: ledger.spreads || [],
+      names: cleanNames(ledger.names),
     }));
     return true;
   } catch (error) {

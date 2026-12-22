@@ -2,12 +2,13 @@
  * SumDay — the AI: free models asked one thing at a time.
  *
  * Nothing here touches the DOM or the ledger. Settings are { key, model,
- * geminiKey, geminiModel }: OpenRouter is asked first with the person's own
- * free key, and Google AI Studio's free model stands in when OpenRouter
- * cannot answer. Both keys are kept on the phone with the other settings.
- * The one request is an OpenAI-compatible chat completion: a short system
- * line, the message, and a few dozen words back at most. It is sent only
- * when a button is tapped; with no key nothing leaves the phone.
+ * geminiKey, geminiModel }: OpenRouter is asked with the person's own free
+ * key, and Google AI Studio's free key is the fallback; Tidy names asks
+ * Google AI Studio first when its key is saved, and OpenRouter's free models
+ * when it cannot answer. Both keys are kept on the phone with the other
+ * settings. The one request is an OpenAI-compatible chat completion: a short
+ * system line, the message, and a few dozen words back at most. It is sent
+ * only when a button is tapped; with no key nothing leaves the phone.
  */
 
 const OPENROUTER_API = 'https://openrouter.ai/api/v1/chat/completions';
@@ -317,7 +318,7 @@ export async function aiCheck(settings) {
  * and currency go — never a transaction already in the ledger and never the
  * account id — and one clean name comes back per row. A free model whose
  * answer does not fit the rows is followed by the next plain-answering free
- * model, and Google AI Studio's free model stands in when OpenRouter cannot
+ * model, and OpenRouter's free models stand in when Google AI Studio cannot
  * answer; a row left as it was comes back as it was. Throws a TypeError
  * with the plain reason when no answer can be read.
  *
@@ -342,8 +343,9 @@ export async function aiTidy(settings, rows = []) {
   const ask = { system, message, maxTokens: 1024, allowReasoning: true };
 
   // A free model can answer oddly — an outline, a refusal, an empty answer —
-  // so each plain-answering free model is asked in turn until one's names fit,
-  // and Google AI Studio is asked only when OpenRouter cannot answer.
+  // so each plain-answering free model is asked in turn until one's names fit.
+  // Google AI Studio is asked first when its key is saved; OpenRouter's free
+  // models are asked only when it cannot answer.
   const failures = [];
   for (const plan of tidyPlans(settings)) {
     let failure = null;
@@ -384,16 +386,16 @@ export async function aiTidy(settings, rows = []) {
   throw bothFailed(failures[0], failures[1]);
 }
 
-/** What a tidy asks, in order: each OpenRouter free model, then Google AI Studio. */
+/** What a tidy asks, in order: Google AI Studio first, then each OpenRouter model. */
 function tidyPlans(settings) {
   const plans = [];
-  if (settings && settings.key) {
-    plans.push({ provider: OPENROUTER, key: settings.key, models: tidyModels(settings) });
-  }
   if (settings && settings.geminiKey) {
     const models = [geminiModelOf(settings)];
     for (const model of GEMINI_FALLBACK_MODELS) if (!models.includes(model)) models.push(model);
     plans.push({ provider: GEMINI, key: settings.geminiKey, models });
+  }
+  if (settings && settings.key) {
+    plans.push({ provider: OPENROUTER, key: settings.key, models: tidyModels(settings) });
   }
   return plans;
 }

@@ -1144,7 +1144,24 @@ body::after {
 #ai-form, #vault-form { display: grid; gap: 10px; margin: 0; }
 #vault-connected .vault-links { display: flex; gap: 16px; margin: 6px 0 0; }
 #vault-connected .vault-links .link-button { margin: 0; }
-#ai-status:empty, #vault-status:empty { display: none; }
+#ai-status:empty, #vault-status:empty, #names-status:empty { display: none; }
+
+/* ---- your names ---- */
+
+.name-list { list-style: none; margin: 0; padding: 0; }
+.name-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+}
+.name-list li:first-child { border-top: 0; }
+.name-pair { min-width: 0; }
+.name-what { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.name-key { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.name-list .link-button { flex: none; margin: 0; }
 
 /* ---- what was read ---- */
 

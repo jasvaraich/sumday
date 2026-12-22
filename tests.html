@@ -137,6 +137,7 @@
   import { addManualTransaction, setAmounts, addIncome, updateIncome, addSpread, updateSpread, removeSpread } from './storage.js';
   import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
   import { aiSettings, DEFAULT_AI_MODEL, DEFAULT_GEMINI_MODEL } from './ai.js';
+  import { nameKey, rememberName, nameFromBook, forgetName } from './names.js';
   import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
   import { sampleField } from './field.js';
   import {
@@ -554,6 +555,15 @@
       }
     }
     return accepted.length === 0 ? true : `accepted ${accepted.join(' | ')}`;
+  });
+
+  check('your names remember a shop, and can forget it', () => {
+    if (nameKey('PH #123') !== 'ph') return `PH #123 is keyed as "${nameKey('PH #123')}"`;
+    let book = rememberName([], 'PH $28-00', 'Pizza Hut');
+    if (nameFromBook(book, 'PH #99') !== 'Pizza Hut') return 'the name was not used for the next import';
+    if (nameFromBook(book, 'Shell') !== '') return 'a name was used for another shop';
+    book = forgetName(book, 'PH #99');
+    return book.length === 0 ? true : `forgetting left ${book.length} name(s)`;
   });
 
   /* ---- the field: the colours a wallpaper photo gives the day look ---- */

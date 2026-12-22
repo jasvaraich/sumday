@@ -11,6 +11,7 @@
 
 import { addDays, dayDifference, dayTotals, fingerprintOf, isLedgerEmpty, mergeTransactions, shareOf } from './ledger.js';
 import { accountIdOf } from './account.js';
+import { cleanNames, mergeNames } from './names.js';
 
 const APP = 'sumday';
 const VERSION = 1;
@@ -82,6 +83,7 @@ export function buildBackup(entries = {}, exportedAt = new Date()) {
     transactions: entries.transactions || [],
     incomes: entries.incomes || [],
     spreads: entries.spreads || [],
+    names: cleanNames(entries.names),
   };
 }
 
@@ -93,7 +95,7 @@ export function backupToText(entries = {}, exportedAt = new Date()) {
  * Read a backup file's text. Throws a TypeError with a plain message when the
  * text is not one; otherwise returns the entries it could make sense of.
  *
- * @returns {{accountId: string, transactions: object[], incomes: object[], spreads: object[]}}
+ * @returns {{accountId: string, transactions: object[], incomes: object[], spreads: object[], names: object[]}}
  */
 export function readBackup(text) {
   let parsed;
@@ -114,6 +116,7 @@ export function readBackup(text) {
     transactions: parsed.transactions.map(keepTransaction).filter(Boolean),
     incomes: periodEntries(parsed.incomes),
     spreads: periodEntries(parsed.spreads),
+    names: cleanNames(parsed.names),
   };
 }
 
@@ -137,6 +140,7 @@ export function mergeBackup(current = {}, incoming = {}) {
 
   const incomes = mergePeriods(current.incomes || [], incoming.incomes || [], 'i');
   const spreads = mergePeriods(current.spreads || [], incoming.spreads || [], 's');
+  const names = mergeNames(current.names || [], incoming.names || []);
 
   const accountId = isLedgerEmpty(current)
     ? (accountIdOf(incoming) || accountIdOf(current))
@@ -148,6 +152,7 @@ export function mergeBackup(current = {}, incoming = {}) {
     incomes: incomes.merged,
     spreads: spreads.merged,
   };
+  if (names.names.length > 0) ledger.names = names.names;
   if (accountId) ledger.accountId = accountId;
 
   return {
@@ -158,6 +163,8 @@ export function mergeBackup(current = {}, incoming = {}) {
     skippedIncomes: (incoming.incomes || []).length - incomes.added.length,
     addedSpreads: spreads.added.length,
     skippedSpreads: (incoming.spreads || []).length - spreads.added.length,
+    addedNames: names.added.length,
+    skippedNames: cleanNames(incoming.names).length - names.added.length,
   };
 }
 
@@ -263,10 +270,15 @@ function keepPeriod(entry) {
  * brings one back itself.
  */
 export function restoredMessage(result) {
-  const skipped = result.skippedTransactions + result.skippedIncomes + result.skippedSpreads;
+  const addedNames = result.addedNames || 0;
+  const names = addedNames > 0
+    ? ` and ${addedNames} name${addedNames === 1 ? '' : 's'}`
+    : '';
+  const skipped = (result.skippedTransactions || 0) + (result.skippedIncomes || 0)
+    + (result.skippedSpreads || 0) + (result.skippedNames || 0);
   const incomes = `${result.addedIncomes} income${result.addedIncomes === 1 ? '' : 's'}`;
   const spreads = `${result.addedSpreads} spread expense${result.addedSpreads === 1 ? '' : 's'}`;
   return `Restored ${result.addedTransactions} transaction${result.addedTransactions === 1 ? '' : 's'}, `
-    + `${incomes} and ${spreads}`
+    + `${incomes} and ${spreads}${names}`
     + `${skipped ? `, ${skipped} already here` : ''}.`;
 }

@@ -13,6 +13,7 @@ import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBac
 import { vaultSettings, vaultRead, vaultWrite } from './vault.js';
 import { sampleField } from './field.js';
 import { aiSettings, aiCheck, DEFAULT_AI_MODEL, DEFAULT_GEMINI_MODEL } from './ai.js';
+import { forgetName } from './names.js';
 
 const els = {
   copyTransactions: document.getElementById('copy-transactions'),
@@ -42,6 +43,8 @@ const els = {
   aiGeminiKey: document.getElementById('ai-gemini-key'),
   aiGeminiModel: document.getElementById('ai-gemini-model'),
   aiStatus: document.getElementById('ai-status'),
+  nameList: document.getElementById('name-list'),
+  namesStatus: document.getElementById('names-status'),
 };
 
 let ledger = loadLedger();
@@ -129,6 +132,7 @@ els.restoreFile.addEventListener('change', async () => {
       return;
     }
 
+    renderNames();
     setBackupStatus(restoredMessage(result), 'done');
   } catch (error) {
     setBackupStatus(messageOf(error), 'error');
@@ -255,6 +259,7 @@ els.vaultRestore.addEventListener('click', async () => {
       setVaultStatus('This browser would not save the restore. Nothing is being kept on this device.', 'error');
       return;
     }
+    renderNames();
     setVaultStatus(restoredMessage(result), 'done');
   } catch (error) {
     setVaultStatus(messageOf(error), 'error');
@@ -322,6 +327,72 @@ els.aiForm.addEventListener('submit', async (event) => {
     setAiStatus(messageOf(error), 'error');
   }
 });
+
+/* ---------------------------------------------------------------------- *
+ * Your names
+ * ---------------------------------------------------------------------- */
+
+function setNamesStatus(text, tone) {
+  els.namesStatus.textContent = text;
+  if (tone) els.namesStatus.dataset.tone = tone;
+  else delete els.namesStatus.dataset.tone;
+}
+
+/** Forget one preferred name: the next import asks the AI for it again. */
+function forgetLearnedName(entry) {
+  const current = ledger.names || [];
+  const next = forgetName(current, entry.from || entry.key);
+  if (next === current) return;
+
+  const before = ledger;
+  ledger = { ...ledger, names: next };
+  if (!saveLedger(ledger)) {
+    ledger = before;
+    setNamesStatus('This browser would not save. Nothing is being kept on this device.', 'error');
+    return;
+  }
+  renderNames();
+  setNamesStatus(`Forgot “${entry.name}”. The next import may ask the AI for that name again.`, '');
+}
+
+function renderNames() {
+  els.nameList.replaceChildren();
+  const names = (Array.isArray(ledger.names) ? ledger.names.slice() : [])
+    .sort((a, b) => a.name.localeCompare(b.name));
+  els.nameList.hidden = names.length === 0;
+
+  if (names.length === 0) {
+    setNamesStatus('No names learned yet. Change a What in Review the read and tap Add.', '');
+    return;
+  }
+  setNamesStatus('', '');
+
+  for (const entry of names) {
+    const item = document.createElement('li');
+    const pair = document.createElement('div');
+    pair.className = 'name-pair';
+
+    const what = document.createElement('div');
+    what.className = 'name-what';
+    what.textContent = entry.name;
+
+    const key = document.createElement('div');
+    key.className = 'name-key';
+    key.textContent = `For ${entry.from || entry.key}`;
+
+    pair.append(what, key);
+
+    const forget = document.createElement('button');
+    forget.type = 'button';
+    forget.className = 'link-button';
+    forget.textContent = 'Forget';
+    forget.setAttribute('aria-label', `Forget ${entry.name} for ${entry.from || entry.key}`);
+    forget.addEventListener('click', () => { forgetLearnedName(entry); });
+
+    item.append(pair, forget);
+    els.nameList.append(item);
+  }
+}
 
 /* ---------------------------------------------------------------------- *
  * The field
@@ -459,6 +530,7 @@ function messageOf(error) {
  * ---------------------------------------------------------------------- */
 
 renderVault();
+renderNames();
 renderField();
 
 if (vault) {

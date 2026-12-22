@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=41">
+<link rel="stylesheet" href="styles.css?v=42">
 </head>
 <body>
 <div class="sheet">
@@ -70,7 +70,7 @@
 
   <section class="card">
     <h2 class="label">AI</h2>
-    <p class="hint">Optional. The AI parts ask a free OpenRouter model first, and a free Google AI Studio model when OpenRouter cannot answer. Paste either key or both. The keys stay on this phone.</p>
+    <p class="hint">Optional. The AI parts use free models: Tidy names asks Google AI Studio first when its key is saved, and Check asks OpenRouter first. Paste either key or both. The keys stay on this phone.</p>
 
     <form id="ai-form">
       <div class="field">
@@ -93,7 +93,15 @@
     </form>
 
     <p class="status" id="ai-status" role="status" aria-live="polite"></p>
-    <p class="footnote">The keys and the models stay on this phone and never go into a backup file or the vault. Nothing is sent until you tap Check or Tidy names: then one small prompt goes to OpenRouter, or to Google AI Studio when its key is saved and OpenRouter cannot answer. Google's free tier may use what is sent to improve its products.</p>
+    <p class="footnote">The keys and the models stay on this phone and never go into a backup file or the vault. Nothing is sent until you tap Check or Tidy names: Check asks OpenRouter first and then Google AI Studio; Tidy names asks Google AI Studio first when its key is saved, and OpenRouter when it cannot answer. Google's free tier may use what is sent to improve its products.</p>
+  </section>
+
+  <section class="card">
+    <h2 class="label">Your names</h2>
+    <p class="hint">Names you change in Review the read are remembered here. Tidy names uses them first on the next import, before it asks the AI.</p>
+    <ul class="name-list" id="name-list" hidden></ul>
+    <p class="status" id="names-status" role="status" aria-live="polite"></p>
+    <p class="footnote">The names stay on this phone in the ledger, and go into a backup file and the vault with it.</p>
   </section>
 
   <section class="card">
@@ -117,6 +125,6 @@
   </footer>
 </div>
 
-<script type="module" src="data.js?v=10"></script>
+<script type="module" src="data.js?v=11"></script>
 </body>
 </html>

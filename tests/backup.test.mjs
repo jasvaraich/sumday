@@ -180,6 +180,33 @@ test('a ledger that already holds something keeps its own account id when anothe
   assert.equal(merged.addedTransactions, 1);
 });
 
+test('a name book survives a backup and restores once', () => {
+  const source = {
+    ...LEDGER,
+    names: [{ key: 'ph', name: 'Pizza Hut', from: 'PH $28-00' }],
+  };
+  const incoming = readBackup(backupToText(source));
+  assert.deepEqual(incoming.names, [{ key: 'ph', name: 'Pizza Hut', from: 'PH $28-00' }]);
+
+  const first = mergeBackup({ version: 1, transactions: [], incomes: [], spreads: [] }, incoming);
+  assert.equal(first.addedNames, 1);
+  assert.deepEqual(first.ledger.names, incoming.names);
+
+  const second = mergeBackup(first.ledger, incoming);
+  assert.equal(second.addedNames, 0);
+  assert.equal(second.skippedNames, 1);
+});
+
+test('the words for what a restore did count names too', () => {
+  assert.equal(
+    restoredMessage({
+      addedTransactions: 0, addedIncomes: 0, addedSpreads: 0, addedNames: 2,
+      skippedTransactions: 0, skippedIncomes: 0, skippedSpreads: 0, skippedNames: 1,
+    }),
+    'Restored 0 transactions, 0 incomes and 0 spread expenses and 2 names, 1 already here.',
+  );
+});
+
 test('a backup saved before account ids are here still restores, and leaves the account alone', () => {
   const current = { version: 1, accountId: 'acct-mine', transactions: [], incomes: [] };
   const incoming = readBackup(JSON.stringify({

@@ -721,13 +721,78 @@ test('when both services fail, both reasons are said', async () => {
   }
 });
 
-test('a tidy asks Google AI Studio when OpenRouter cannot answer', async () => {
+test('a tidy asks Google AI Studio first when its key is saved', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, model: body.model, max: body.max_tokens, auth: options.headers.Authorization });
+    return jsonResponse([{ choices: [{ message: { content: '1. Coffee' } }] }]);
+  };
+  let names;
+  try {
+    names = await aiTidy({
+      key: KEY,
+      model: DEFAULT_AI_MODEL,
+      geminiKey: GEMINI_KEY,
+      geminiModel: DEFAULT_GEMINI_MODEL,
+    }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['Coffee']);
+  assert.equal(calls.length, 1, 'OpenRouter is not asked when Google AI Studio answers');
+  assert.equal(calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions');
+  assert.equal(calls[0].auth, `Bearer ${GEMINI_KEY}`);
+  assert.equal(calls[0].model, DEFAULT_GEMINI_MODEL);
+  assert.ok(calls[0].max >= 1024);
+});
+
+test('a tidy asks OpenRouter free models when Google AI Studio cannot answer', async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, model: body.model });
+    if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+      return jsonResponse({
+        error: { message: 'Quota exceeded for quota metric Generate Content API requests per day' },
+      }, 429);
+    }
+    return jsonResponse({ choices: [{ message: { content: '1. Coffee' } }] });
+  };
+  let names;
+  try {
+    names = await aiTidy({
+      key: KEY,
+      model: DEFAULT_AI_MODEL,
+      geminiKey: GEMINI_KEY,
+      geminiModel: DEFAULT_GEMINI_MODEL,
+    }, [
+      { name: 'SQ *COFFEE 123', amountText: '4.50', currencyCode: 'CAD' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(names, ['Coffee']);
+  assert.deepEqual(calls.map((call) => call.model), [
+    DEFAULT_GEMINI_MODEL,
+    'gemini-3.1-flash-lite',
+    DEFAULT_AI_MODEL,
+  ]);
+});
+
+test('a tidy falls back to OpenRouter when Google AI Studio refuses its key', async () => {
   const original = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url) => {
     calls.push(url);
-    if (url.startsWith('https://openrouter.ai/')) {
-      return jsonResponse({ error: { message: 'Rate limit exceeded: free-models-per-day' } }, 429);
+    if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+      return jsonResponse([{
+        error: { code: 400, message: 'Please pass a valid API key', status: 'INVALID_ARGUMENT' },
+      }], 400);
     }
     return jsonResponse({ choices: [{ message: { content: '1. Coffee' } }] });
   };
@@ -746,7 +811,7 @@ test('a tidy asks Google AI Studio when OpenRouter cannot answer', async () => {
   }
   assert.deepEqual(names, ['Coffee']);
   assert.deepEqual(calls, [
-    'https://openrouter.ai/api/v1/chat/completions',
     'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    'https://openrouter.ai/api/v1/chat/completions',
   ]);
 });
