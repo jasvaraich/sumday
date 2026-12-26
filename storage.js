@@ -30,21 +30,30 @@ export function emptyLedger() {
   return { version: VERSION, accountId: newId(), transactions: [], incomes: [], spreads: [], names: [] };
 }
 
-export function loadLedger() {
+export function loadLedger(onInit) {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return emptyLedger();
+    if (!raw) {
+      const ledger = emptyLedger();
+      onInit?.(ledger);
+      return ledger;
+    }
     const stored = JSON.parse(raw);
-    if (!stored || typeof stored !== 'object') return emptyLedger();
-    return {
+    if (!stored || typeof stored !== 'object') throw new TypeError('Invalid ledger');
+    const accountId = accountIdOf(stored);
+    const ledger = {
       version: VERSION,
-      accountId: accountIdOf(stored) || newId(),
+      accountId: accountId || newId(),
       transactions: Array.isArray(stored.transactions) ? stored.transactions : [],
       incomes: Array.isArray(stored.incomes) ? stored.incomes : [],
       spreads: Array.isArray(stored.spreads) ? stored.spreads : [],
       names: cleanNames(stored.names),
     };
+    if (!accountId) onInit?.(ledger);
+    return ledger;
   } catch (error) {
+    // Never replace unreadable saved data with an empty ledger on startup.
+    onInit?.(null);
     return emptyLedger();
   }
 }

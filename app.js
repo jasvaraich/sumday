@@ -5,11 +5,10 @@
  */
 
 import { parseTransactions, dollarCurrencyForLocale, isChromeLine, normaliseLine, AMOUNT_RE } from './parser.js';
-import { dayKey, addDays, weekdayOf, dayKeyOf, daysInMonth, dayTotals, searchTotals, monthTotals, weekTotals, incomeShare, expenseShare, periodDays, shareOf, isLedgerEmpty, recordedMatches, MANUAL_DATE_SOURCE } from './ledger.js';
-import { loadLedger, saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, loadField, loadAi } from './storage.js';
-import { backupToText } from './backup.js';
-import { vaultWrite } from './vault.js';
-import { aiTidy } from './ai.js';
+import { dayKey, addDays, weekdayOf, dayKeyOf, daysInMonth, searchTotals, incomeShare, expenseShare, periodDays, groupSpreadsByPeriod, shareOf, isLedgerEmpty, createRecordedMatcher, MANUAL_DATE_SOURCE } from './ledger.js';
+import { buildLedgerIndex, indexedDayTotals, indexedDayEntries, indexedWeekTotals, indexedMonthTotals, normaliseSearchText } from './ledger-index.js';
+import { statusWriter, messageOf, registerOffline, openLedger } from './page.js';
+import { saveLedger, addTransactions, addIncome, updateIncome, removeIncome, addSpread, updateSpread, removeSpread, removeTransaction, setAmounts, addManualTransaction, loadVault, saveVault, loadField, loadAi } from './storage.js';
 import { nameFromBook, rememberName, forgetName } from './names.js';
 
 const els = {
@@ -56,7 +55,7 @@ const els = {
   addSheet: document.getElementById('add-sheet'),
   addClose: document.getElementById('add-close'),
   addSave: document.getElementById('add-save'),
-  addSegments: [...document.querySelectorAll('.segment')],
+  addSegments: [...document.querySelectorAll('[data-add]')],
   addForms: [...document.querySelectorAll('.add-form')],
   weekLabel: document.getElementById('week-label'),
   weekCalendar: document.getElementById('week-calendar'),
@@ -123,9 +122,36 @@ const ENGINE_STEPS = {
   'recognizing text': 'Reading the text…',
 };
 
-let ledger = loadLedger();
+// Ledger updates replace the document and leave the previous one intact, so
+// undo can keep a reference and the derived index can follow its identity.
+let ledger = openLedger(els.storageNote);
+let indexedLedger;
+let index;
+function ledgerIndex() {
+  if (indexedLedger !== ledger) {
+    index = buildLedgerIndex(ledger);
+    indexedLedger = ledger;
+  }
+  return index;
+}
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function reveal(element, block = 'nearest') {
+  element.scrollIntoView({ block, behavior: reduceMotion.matches ? 'instant' : 'smooth' });
+}
+
+const dates = {
+  short: new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+  long: new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+  monthDay: new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }),
+  month: new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }),
+  search: new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' }),
+};
 let selected = todayKey();
-let view = { year: Number(selected.slice(0, 4)), month: Number(selected.slice(5, 7)) };
+let view = monthOf(selected);
+function monthOf(key) {
+  return { year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) };
+}
 let lastLines = [];
 let editing = null; // fingerprint of the transaction whose amounts panel is open
 let openRow = null; // fingerprint of the transaction whose actions are showing
@@ -150,20 +176,45 @@ function todayKey() {
  * The day, the month, the rows
  * ---------------------------------------------------------------------- */
 
+let lastDay = '';
+let lastNet = 0;
+let netAnimation;
+let rowsAnimation;
+
 function renderAll() {
   renderDay();
-  renderWeekStrip();
-  renderCalendar();
   renderDayRows();
+  if (lastDay && lastDay !== selected && !reduceMotion.matches && els.dayRows.animate) {
+    rowsAnimation?.cancel();
+    const offset = selected > lastDay ? 12 : -12;
+    rowsAnimation = els.dayRows.animate([
+      { opacity: 0.5, transform: `translateX(${offset}px)` },
+      { opacity: 1, transform: 'translateX(0)' },
+    ], { duration: 220, easing: 'cubic-bezier(.2,.85,.25,1)' });
+  }
+  lastDay = selected;
+  renderWeekStrip();
 }
 
 function renderDay() {
-  const totals = dayTotals(selected, ledger);
+  const totals = indexedDayTotals(ledgerIndex(), selected);
 
   els.dayLabel.textContent = shortDay(selected);
   els.dayToday.textContent = selected === todayKey() ? 'Today' : '';
 
-  els.dayNet.textContent = signedAmount(totals.netCents);
+  const net = signedAmount(totals.netCents);
+  if (net !== els.dayNet.textContent) {
+    els.dayNet.textContent = net;
+    if (lastDay && !reduceMotion.matches && els.dayNet.animate) {
+      netAnimation?.cancel();
+      const offset = totals.netCents > lastNet ? 10 : -10;
+      netAnimation = els.dayNet.animate([
+        { opacity: 0.45, transform: `translateY(${offset}px)` },
+        { opacity: 1, transform: 'translateY(0)' },
+      ], { duration: 260, easing: 'cubic-bezier(.2,.85,.25,1)' });
+    }
+  }
+  lastNet = totals.netCents;
   els.dayNet.className = totals.netCents > 0 ? 'day-net up'
     : totals.netCents < 0 ? 'day-net down'
     : 'day-net';
@@ -193,23 +244,27 @@ function calendarCell(day, today) {
 
   cell.append(number, net);
   cell.setAttribute('aria-label', `${longDay(day.key)}, ${signedAmount(day.netCents)}`);
-  cell.addEventListener('click', () => { selectDay(day.key); });
+  cell.dataset.day = day.key;
+  if (day.key === selected) cell.setAttribute('aria-pressed', 'true');
   return cell;
+}
+
+for (const calendar of [els.weekCalendar, els.calendar]) {
+  calendar.addEventListener('click', (event) => {
+    const cell = event.target.closest('button[data-day]');
+    if (cell) selectDay(cell.dataset.day);
+  });
 }
 
 /** The one day on screen, everywhere at once: the card, the strip and the month. */
 function selectDay(key) {
   selected = key;
   els.expenseDay.value = key;
-  view = { year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) };
-  // Picking a day is a tap somewhere else: any row's actions and fields close.
+  view = monthOf(key);
   openRow = null;
   editing = null;
-  renderDay();
-  renderWeekStrip();
-  renderCalendar();
-  renderDayRows();
   if (els.monthSheet.open) els.monthSheet.close();
+  renderAll();
 }
 
 /**
@@ -222,25 +277,46 @@ const WEEK_MIDDLE = (WEEK_PAGES - 1) / 2;
 // The Sunday the strip's middle page starts on. The strip is redrawn around the
 // day on screen, so this is that day's week, and a swipe is measured from it.
 let stripStart = '';
+let stripIndex;
+let stripToday;
+let weekPage = WEEK_MIDDLE;
 
-/** The weeks around the day on screen, a page each, Sunday first. */
+function updateSelection(calendar) {
+  const old = calendar.querySelector('.selected');
+  const next = calendar.querySelector(`[data-day="${selected}"]`);
+  if (old === next) return;
+  old?.classList.remove('selected');
+  old?.setAttribute('aria-pressed', 'false');
+  next?.classList.add('selected');
+  next?.setAttribute('aria-pressed', 'true');
+}
+
+/** Keep all 63 buttons, focus and scroll position when only the selection changes. */
 function renderWeekStrip() {
   const today = todayKey();
-  stripStart = addDays(selected, -weekdayOf(selected));
+  const sunday = addDays(selected, -weekdayOf(selected));
+  const current = ledgerIndex();
+  if (stripIndex === current && stripToday === today && stripStart === sunday && weekPage === WEEK_MIDDLE) {
+    updateSelection(els.weekCalendar);
+    return;
+  }
+  stripIndex = current;
+  stripToday = today;
+  stripStart = sunday;
+  weekPage = WEEK_MIDDLE;
 
   const pages = document.createDocumentFragment();
   for (let page = 0; page < WEEK_PAGES; page += 1) {
     const week = document.createElement('div');
     week.className = 'week-page';
-    for (const day of weekTotals(addDays(stripStart, (page - WEEK_MIDDLE) * 7), ledger)) {
+    for (const day of indexedWeekTotals(current, addDays(stripStart, (page - WEEK_MIDDLE) * 7))) {
       week.append(calendarCell(day, today));
     }
     pages.append(week);
   }
 
   els.weekLabel.textContent = `${dayMonth(stripStart)} – ${dayMonth(addDays(stripStart, 6))}`;
-  els.weekCalendar.textContent = '';
-  els.weekCalendar.append(pages);
+  els.weekCalendar.replaceChildren(pages);
 
   // Redrawn from its first page, the strip is put back with the day on screen in the middle.
   const width = els.weekCalendar.clientWidth;
@@ -280,18 +356,26 @@ function monthFrom(from, offset) {
 
 /** "December 2026" for a month counted 1-12. */
 function monthName(year, month) {
-  return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  return dates.month.format(new Date(year, month - 1, 1));
 }
 
 /** The months around the one on screen, a page each, the month on screen in the middle. */
-function renderCalendar() {
-  // The months live in the sheet and nowhere else, so a redraw with it closed is
-  // work nobody sees: seven months of a ledger that can be long.
-  if (!els.monthSheet.open) return;
+let monthIndex;
+let monthToday;
+let monthOffsets = [];
 
+function renderCalendar() {
   const today = todayKey();
-  monthAnchor = { year: view.year, month: view.month };
+  const current = ledgerIndex();
   els.monthLabel.textContent = monthName(view.year, view.month);
+  if (monthIndex === current && monthToday === today && monthAnchor.year === view.year && monthAnchor.month === view.month) {
+    updateSelection(els.calendar);
+    els.calendar.scrollTop = monthOffsets[MONTH_MIDDLE];
+    return;
+  }
+  monthIndex = current;
+  monthToday = today;
+  monthAnchor = { ...view };
 
   const pages = document.createDocumentFragment();
   for (let page = 0; page < MONTH_PAGES; page += 1) {
@@ -307,24 +391,22 @@ function renderCalendar() {
       blank.className = 'cal-cell blank';
       grid.append(blank);
     }
-    for (const day of monthTotals(month.year, month.month, ledger)) grid.append(calendarCell(day, today));
+    for (const day of indexedMonthTotals(current, month.year, month.month)) grid.append(calendarCell(day, today));
     pages.append(grid);
   }
 
-  els.calendar.textContent = '';
-  els.calendar.append(pages);
-
-  // Redrawn from its first page, the sheet is put back with the month on screen in the middle.
-  const middle = els.calendar.children[MONTH_MIDDLE];
-  if (middle) els.calendar.scrollTop = middle.offsetTop;
+  els.calendar.replaceChildren(pages);
+  monthOffsets = Array.from(els.calendar.children, (page) => page.offsetTop);
+  els.calendar.scrollTop = monthOffsets[MONTH_MIDDLE];
 }
 
 /** Which page is at the top of the month sheet, counted from the middle one. */
 function monthOffsetOnScreen() {
   let best = 0;
   let nearest = Infinity;
-  for (const [index, page] of [...els.calendar.children].entries()) {
-    const distance = Math.abs(page.offsetTop - els.calendar.scrollTop);
+  const top = els.calendar.scrollTop;
+  for (const [index, offset] of monthOffsets.entries()) {
+    const distance = Math.abs(offset - top);
     if (distance < nearest) { nearest = distance; best = index; }
   }
   return best - MONTH_MIDDLE;
@@ -332,9 +414,7 @@ function monthOffsetOnScreen() {
 
 /** The day's rows, grouped: money in first, then money out, each with its own subtotal. */
 function renderDayRows() {
-  const rows = ledger.transactions.filter((transaction) => transaction.date === selected);
-  const incomes = ledger.incomes.filter((income) => incomeShare(income, selected) > 0);
-  const spreads = ledger.spreads.filter((spread) => expenseShare(spread, selected) > 0);
+  const { transactions: rows, incomes, spreads } = indexedDayEntries(ledgerIndex(), selected);
 
   // A panel stays open only on the day it was opened for.
   if (editing && !rows.some((row) => row.fingerprint === editing)) editing = null;
@@ -350,11 +430,11 @@ function renderDayRows() {
     return;
   }
 
-  const totals = dayTotals(selected, ledger);
+  const totals = indexedDayTotals(ledgerIndex(), selected);
   const list = document.createDocumentFragment();
 
   if (incomes.length > 0) {
-    list.append(dayGroup('In', totals.incomeCents, incomes.map(incomeElement)));
+    list.append(dayGroup('In', totals.incomeCents, incomes.map((entry) => periodElement(entry, 'income'))));
   }
 
   if (rows.length > 0 || spreads.length > 0) {
@@ -363,7 +443,14 @@ function renderDayRows() {
       out.push(transactionElement(row));
       if (editing === row.fingerprint) out.push(amountsEditor(row));
     }
-    out.push(...spreads.map(spreadElement));
+    const headings = { week: 'Weekly spreads', fortnight: 'Biweekly spreads', month: 'Monthly spreads', custom: 'Custom spreads' };
+    for (const [period, entries] of groupSpreadsByPeriod(spreads)) {
+      const heading = document.createElement('h4');
+      heading.className = 'spread-heading';
+      heading.textContent = headings[period];
+      out.push(heading);
+      for (const entry of entries) out.push(periodElement(entry, 'spread'));
+    }
     list.append(dayGroup('Out', totals.expenseCents, out));
   }
 
@@ -393,14 +480,6 @@ function searchNameOf(match) {
   return entry.merchant || 'No merchant read';
 }
 
-/** The words searched, without the fallback a result is shown with. */
-function searchTextOf(match) {
-  const entry = match.entry || {};
-  return match.kind === 'transaction'
-    ? (entry.merchant || '')
-    : (entry.label || '');
-}
-
 /** The key the day rows and a result share, for finding the row again. */
 function entryDomKey(kind, entry) {
   if (kind === 'transaction') return `transaction:${entry.fingerprint || ''}`;
@@ -408,50 +487,18 @@ function entryDomKey(kind, entry) {
   return `${kind}:${id}`;
 }
 
-/** Lower-case, without accents, so spelling does not have to be exact. */
-function searchable(text) {
-  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
-}
-
-/** The last day an entry belongs to: its one day, or the end of its spread. */
-function searchLastDay(match) {
-  if (typeof match.lastDay === 'string') return match.lastDay;
-  const entry = match.entry || {};
-  if (match.kind === 'transaction') return String(entry.date || '');
-  const start = String(entry.startsOn || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return start;
-  const days = Math.max(1, Math.round(Number(entry.coversDays) || 1));
-  return addDays(start, days - 1);
-}
-
-/** The day an entry starts on. */
-function searchFirstDay(match) {
-  if (typeof match.firstDay === 'string') return match.firstDay;
-  const entry = match.entry || {};
-  return match.kind === 'transaction' ? String(entry.date || '') : String(entry.startsOn || '');
-}
-
 /** "Dec 18, 2026" for a result, with the year since search looks at all time. */
 function searchDayLabel(key) {
   const text = String(key || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return 'No day';
-  return dateOf(text).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return dates.search.format(dateOf(text));
 }
 
 /** The entry's date, or the span it covers, for the result's second line. */
 function searchWhen(match) {
-  const first = searchFirstDay(match);
-  const last = searchLastDay(match);
+  const first = match.firstDay;
+  const last = match.lastDay;
   return first === last ? searchDayLabel(first) : `${searchDayLabel(first)} – ${searchDayLabel(last)}`;
-}
-
-/** What the ledger counts for this entry: your part, or the whole amount. */
-function searchAmountOf(match) {
-  if (Number.isInteger(match.countedCents)) return match.countedCents;
-  const entry = match.entry || {};
-  if (match.kind === 'transaction') return shareOf(entry);
-  const amount = Math.round(entry.amountCents);
-  return Number.isFinite(amount) ? amount : 0;
 }
 
 function searchCurrencyOf(match) {
@@ -493,12 +540,12 @@ function entryMatchesFilters(match, filters) {
   if (filters.direction === 'out' && match.kind === 'income') return false;
 
   // A range is compared as two plain dates: no day inside it is ever walked.
-  const first = searchFirstDay(match);
-  const last = searchLastDay(match);
+  const first = match.firstDay;
+  const last = match.lastDay;
   if (filters.from && last < filters.from) return false;
   if (filters.to && first > filters.to) return false;
 
-  const amount = searchAmountOf(match);
+  const amount = match.countedCents;
   if (filters.minCents !== null && amount < filters.minCents) return false;
   if (filters.maxCents !== null && amount > filters.maxCents) return false;
   return true;
@@ -548,13 +595,23 @@ function activeFilterPills() {
   return pills;
 }
 
+// The iOS switch supplies its own drag gesture, spring and accessibility.
+if ('switch' in els.spreadToggle) els.spreadToggle.classList.add('native');
+
+function setSelection(buttons, property, value, attribute = 'aria-pressed') {
+  buttons.forEach((button, position) => {
+    const active = button.dataset[property] === value;
+    button.classList.toggle('is-active', active);
+    button.setAttribute(attribute, String(active));
+    if (active && button.classList.contains('segment')) {
+      button.parentElement.style.setProperty('--position', position);
+    }
+  });
+}
+
 /** The filter button's badge, the direction buttons, and the removable pills. */
 function renderFilterChrome() {
-  for (const button of els.filterDirections) {
-    const active = button.dataset.direction === searchFilters.direction;
-    button.classList.toggle('is-active', active);
-    button.setAttribute('aria-pressed', String(active));
-  }
+  setSelection(els.filterDirections, 'direction', searchFilters.direction);
 
   const pills = activeFilterPills();
   els.searchPills.textContent = '';
@@ -645,7 +702,7 @@ function searchAmountFromToken(token) {
 
 /** The words of a search, trimmed of surrounding punctuation. */
 function searchTokens(query) {
-  return searchable(query)
+  return normaliseSearchText(query)
     .split(/\s+/)
     .map((token) => token.replace(/^[,;:!?()[\]{}"“”]+|[,.;:!?()[\]{}"“”]+$/g, ''))
     .filter((token) => token.length > 0);
@@ -668,34 +725,14 @@ function parseSearchQuery(query) {
       continue;
     }
 
-    const month = SEARCH_MONTHS[token];
-    const nextDay = tokens[i + 1] && /^\d{1,2}$/.test(tokens[i + 1]) ? Number(tokens[i + 1]) : 0;
-    if (month && nextDay >= 1 && nextDay <= 31) {
-      let year = null;
-      if (tokens[i + 2] && /^\d{4}$/.test(tokens[i + 2])) {
-        year = Number(tokens[i + 2]);
-        i += 2;
-      } else {
-        i += 1;
-      }
-      terms.push({ type: 'date', year, month, day: nextDay });
+    const next = tokens[i + 1];
+    const month = SEARCH_MONTHS[token] || SEARCH_MONTHS[next];
+    const number = SEARCH_MONTHS[token] ? next : token;
+    if (Number.isInteger(month) && /^\d{1,2}$/.test(number) && +number >= 1 && +number <= 31) {
+      const year = /^\d{4}$/.test(tokens[i + 2]) ? Number(tokens[i + 2]) : null;
+      terms.push({ type: 'date', year, month, day: Number(number) });
+      i += year === null ? 1 : 2;
       continue;
-    }
-
-    const nextMonth = SEARCH_MONTHS[tokens[i + 1]];
-    if (/^\d{1,2}$/.test(token)) {
-      const day = Number(token);
-      if (nextMonth && day >= 1 && day <= 31) {
-        let year = null;
-        if (tokens[i + 2] && /^\d{4}$/.test(tokens[i + 2])) {
-          year = Number(tokens[i + 2]);
-          i += 2;
-        } else {
-          i += 1;
-        }
-        terms.push({ type: 'date', year, month: nextMonth, day });
-        continue;
-      }
     }
 
     const cents = searchAmountFromToken(token);
@@ -714,16 +751,13 @@ function parseSearchQuery(query) {
 function dateKeyInRange(term, startKey, endKey) {
   if (term.month < 1 || term.month > 12 || term.day < 1) return '';
 
-  const years = [];
-  if (term.year) {
-    years.push(term.year);
-  } else {
-    const first = Number(startKey.slice(0, 4));
-    const last = Number(endKey.slice(0, 4));
-    for (let year = first; year <= last; year += 1) years.push(year);
+  if (startKey === endKey) {
+    if (term.year && term.year !== Number(startKey.slice(0, 4))) return '';
+    return term.month === Number(startKey.slice(5, 7)) && term.day === Number(startKey.slice(8)) ? startKey : '';
   }
-
-  for (const year of years) {
+  const first = term.year || Number(startKey.slice(0, 4));
+  const last = term.year || Number(endKey.slice(0, 4));
+  for (let year = first; year <= last; year += 1) {
     if (term.day > daysInMonth(year, term.month)) continue;
     const key = dayKeyOf(year, term.month, term.day);
     if (key >= startKey && key <= endKey) return key;
@@ -731,60 +765,20 @@ function dateKeyInRange(term, startKey, endKey) {
   return '';
 }
 
-/** True when an entry's amount, or a shared charge's whole amount, is this. */
-function searchAmountMatches(match, cents) {
-  if (searchAmountOf(match) === cents) return true;
-  if (match.kind !== 'transaction') return false;
-  const charged = Number.isInteger(match.chargedCents)
-    ? match.chargedCents
-    : Math.round(match.entry.amountCents);
-  return charged === cents;
-}
-
-/** Every term must find a home in the entry. */
-function entryMatchesTerms(match, terms) {
-  return terms.every((term) => {
-    if (term.type === 'text') {
-      const text = typeof match.text === 'string' ? match.text : searchable(searchTextOf(match));
-      return text.includes(term.text);
-    }
-    if (term.type === 'amount') return searchAmountMatches(match, term.cents);
-    if (term.type === 'date') {
-      return dateKeyInRange(term, searchFirstDay(match), searchLastDay(match)) !== '';
-    }
-    return false;
-  });
-}
-
-function allSearchEntries() {
-  const matches = [];
-  for (const row of ledger.transactions || []) {
-    if (row && typeof row === 'object') matches.push({ kind: 'transaction', entry: row });
-  }
-  for (const spread of ledger.spreads || []) {
-    if (spread && typeof spread === 'object') matches.push({ kind: 'spread', entry: spread });
-  }
-  for (const income of ledger.incomes || []) {
-    if (income && typeof income === 'object') matches.push({ kind: 'income', entry: income });
-  }
-  return matches;
-}
-
-/** The newest first, by the day an entry starts, then by the day it ends. */
-function searchNewestFirst(a, b) {
-  const starts = searchFirstDay(b).localeCompare(searchFirstDay(a));
-  if (starts !== 0) return starts;
-  return searchLastDay(b).localeCompare(searchLastDay(a));
-}
-
-/** Every entry matching all the terms and filters; with neither, the 50 newest. */
+/** The index is already newest first. Blank search needn't scan all entries. */
 function searchMatchesFor(terms, filters) {
-  const matches = allSearchEntries()
-    .filter((match) => entryMatchesTerms(match, terms) && entryMatchesFilters(match, filters))
-    .sort(searchNewestFirst);
-
-  if (terms.length === 0 && !hasSearchFilters(filters)) return matches.slice(0, 50);
-  return matches;
+  const entries = ledgerIndex().search;
+  const filtered = hasSearchFilters(filters);
+  if (!terms.length && !filtered) return entries.slice(0, 50);
+  return entries.filter((match) => {
+    if (filtered && !entryMatchesFilters(match, filters)) return false;
+    for (const term of terms) {
+      if (term.type === 'text' && !match.text.includes(term.text)) return false;
+      if (term.type === 'amount' && match.countedCents !== term.cents && match.chargedCents !== term.cents) return false;
+      if (term.type === 'date' && !dateKeyInRange(term, match.firstDay, match.lastDay)) return false;
+    }
+    return true;
+  });
 }
 
 /** The day a result opens on: its own, or the matched day inside its range. */
@@ -792,10 +786,10 @@ function searchMatchedDay(match, terms) {
   if (match.kind === 'transaction') return match.entry.date;
   for (const term of terms) {
     if (term.type !== 'date') continue;
-    const day = dateKeyInRange(term, searchFirstDay(match), searchLastDay(match));
+    const day = dateKeyInRange(term, match.firstDay, match.lastDay);
     if (day) return day;
   }
-  return match.entry.startsOn;
+  return searchFilters.from > match.firstDay ? searchFilters.from : match.firstDay;
 }
 
 /** Close search, open that day, and put the matching row in the middle of the view. */
@@ -805,20 +799,22 @@ function revealSearchResult(match, terms) {
   const key = entryDomKey(match.kind, match.entry);
   const row = [...els.dayRows.querySelectorAll('.txn')]
     .find((element) => element.dataset.entryKey === key);
-  if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (row) reveal(row, 'center');
 }
 
 /** One matching entry, as a quiet row that opens its day. */
 function searchResultElement(match, terms) {
   const name = searchNameOf(match);
-  const amount = searchAmountOf(match);
+  const amount = match.countedCents;
   const currencyCode = searchCurrencyOf(match);
   const isIncome = match.kind === 'income';
 
   const row = document.createElement('button');
   row.type = 'button';
   row.className = isIncome ? 'search-result in' : 'search-result';
-  row.setAttribute('aria-label', `${name}, ${formatAmount(amount, currencyCode)}, ${searchWhen(match)}`);
+  const formatted = formatAmount(amount, currencyCode);
+  const when = searchWhen(match);
+  row.setAttribute('aria-label', `${name}, ${formatted}, ${when}`);
 
   const main = document.createElement('div');
   main.className = 'txn-main';
@@ -829,26 +825,47 @@ function searchResultElement(match, terms) {
 
   const meta = document.createElement('div');
   meta.className = 'txn-meta';
-  let metaText = `${searchWhen(match)} · ${isIncome ? 'In' : 'Out'}`;
-  if (match.kind === 'transaction') {
-    const charged = Math.round(match.entry.amountCents);
-    if (amount !== charged) metaText += ` · of ${formatAmount(charged, currencyCode)} charged`;
-  }
+  let metaText = `${when} · ${isIncome ? 'In' : 'Out'}`;
+  if (amount !== match.chargedCents) metaText += ` · of ${formatAmount(match.chargedCents, currencyCode)} charged`;
   meta.textContent = metaText;
 
   main.append(title, meta);
 
   const sum = document.createElement('div');
   sum.className = 'txn-amount';
-  sum.textContent = formatAmount(amount, currencyCode);
+  sum.textContent = formatted;
 
   row.append(main, sum);
   row.addEventListener('click', () => { revealSearchResult(match, terms); });
   return row;
 }
 
+// Keep the initial DOM small even for a query matching years of transactions.
+// The summary still counts all results. Extend the list before its tail is seen.
+const RESULT_BATCH = 50;
+let resultPage;
+function appendResults() {
+  if (!resultPage) return;
+  const { matches, terms, start } = resultPage;
+  const end = Math.min(start + RESULT_BATCH, matches.length);
+  const list = document.createDocumentFragment();
+  for (let i = start; i < end; i += 1) list.append(searchResultElement(matches[i], terms));
+  els.searchResults.append(list);
+  resultPage = end < matches.length ? { matches, terms, start: end } : null;
+}
+
+els.searchResults.addEventListener('scroll', () => {
+  const list = els.searchResults;
+  if (resultPage && list.scrollHeight - list.scrollTop < list.clientHeight + 900) appendResults();
+}, { passive: true });
+els.searchResults.addEventListener('focusin', (event) => {
+  if (event.target === els.searchResults.lastElementChild) appendResults();
+});
+
 function renderSearchResults(matches, query, hasQuery, terms, filtersActive) {
-  els.searchResults.textContent = '';
+  resultPage = null;
+  els.searchResults.replaceChildren();
+  els.searchResults.scrollTop = 0;
 
   if (matches.length === 0) {
     const calm = document.createElement('p');
@@ -866,14 +883,15 @@ function renderSearchResults(matches, query, hasQuery, terms, filtersActive) {
     return;
   }
 
-  const list = document.createDocumentFragment();
-  for (const match of matches) list.append(searchResultElement(match, terms));
-  els.searchResults.append(list);
+  resultPage = { matches, terms, start: 0 };
+  appendResults();
 }
 
-/** The totals above the results, and the results themselves, after every key. */
+let renderedQuery;
+/** Ignore duplicate keyboard events, but always reapply changes to filters. */
 function renderSearch() {
   const query = els.searchInput.value;
+  renderedQuery = query;
   const terms = parseSearchQuery(query);
   const filters = currentSearchFilters();
   const filtersActive = hasSearchFilters(filters);
@@ -887,20 +905,13 @@ function renderSearch() {
       : `${matches.length} ${matches.length === 1 ? 'entry' : 'entries'} found.`;
 
   els.searchSummary.hidden = totals.count === 0;
-  if (totals.count > 0) {
-    els.searchCount.textContent = `${totals.count} ${totals.count === 1 ? 'entry' : 'entries'}`;
-    els.searchIn.textContent = formatAmount(totals.incomeCents, currency());
-    els.searchOut.textContent = formatAmount(totals.expenseCents, currency());
-    els.searchNet.textContent = signedAmount(totals.netCents);
-    els.searchNet.className = totals.netCents > 0 ? 'up'
-      : totals.netCents < 0 ? 'down'
-      : '';
-    els.searchNote.hidden = !totals.shared;
-    els.searchNote.textContent = totals.shared ? 'Shared charges count your part.' : '';
-  } else {
-    els.searchNote.hidden = true;
-    els.searchNote.textContent = '';
-  }
+  els.searchCount.textContent = `${totals.count} ${totals.count === 1 ? 'entry' : 'entries'}`;
+  els.searchIn.textContent = formatAmount(totals.incomeCents, currency());
+  els.searchOut.textContent = formatAmount(totals.expenseCents, currency());
+  els.searchNet.textContent = signedAmount(totals.netCents);
+  els.searchNet.className = totals.netCents > 0 ? 'up' : totals.netCents < 0 ? 'down' : '';
+  els.searchNote.hidden = !totals.shared;
+  els.searchNote.textContent = totals.shared ? 'Shared charges count your part.' : '';
 
   renderSearchResults(matches, query, terms.length > 0, terms, filtersActive);
 }
@@ -941,44 +952,44 @@ document.addEventListener('click', (event) => {
   const row = event.target.closest('.txn');
   if (row && row.dataset.fingerprint === openRow) return;
 
-  openRow = null;
-  editing = null;
-  renderDayRows();
+  setRowActions(null);
 });
 
-/** An income on this day: its slice, and the way in to change what it covers. */
-function incomeElement(income) {
-  const last = addDays(income.startsOn, income.coversDays - 1);
-
-  return entryElement({
-    className: 'txn row in',
-    label: income.label || 'Income',
-    meta: `${formatAmount(income.amountCents, currency())} from ${shortDay(income.startsOn)} to ${shortDay(last)}`,
-    mine: incomeShare(income, selected),
-    entry: income,
-    kind: 'income',
-  });
-}
-
-/** A spread expense on this day: its slice, and the way in to change what it covers. */
-function spreadElement(spread) {
-  const last = addDays(spread.startsOn, spread.coversDays - 1);
-
-  return entryElement({
-    className: 'txn row spread',
-    label: spread.label || 'Spread expense',
-    meta: `${formatAmount(spread.amountCents, currency())} from ${shortDay(spread.startsOn)} to ${shortDay(last)}`,
-    mine: expenseShare(spread, selected),
-    entry: spread,
-    kind: 'spread',
-  });
+// Toggling one transaction should not discard every other row, its focus or
+// its event handlers. Only create the editor when the user requests it.
+function setRowActions(element, row, edit = false) {
+  const previous = els.dayRows.querySelector('.txn[aria-expanded="true"]');
+  els.dayRows.querySelector('.share-editor')?.remove();
+  if (previous && previous !== element) {
+    previous.setAttribute('aria-expanded', 'false');
+    previous.setAttribute('aria-label', `${previous.dataset.description}. Show its actions`);
+    previous.querySelector('.part-button').setAttribute('aria-expanded', 'false');
+    for (const action of previous.querySelectorAll('button')) action.hidden = true;
+  }
+  openRow = row?.fingerprint || null;
+  editing = edit ? openRow : null;
+  if (!element) return;
+  element.setAttribute('aria-expanded', 'true');
+  element.setAttribute('aria-label', `${element.dataset.description}. Hide its actions`);
+  for (const action of element.querySelectorAll('button')) action.hidden = false;
+  element.querySelector('.part-button').setAttribute('aria-expanded', String(edit));
+  if (edit) {
+    const editor = amountsEditor(row);
+    element.after(editor);
+    reveal(editor);
+  }
 }
 
 /** One income or spread expense, as the row that opens its own fields. */
-function entryElement({ className, label, meta: metaText, mine, entry, kind }) {
+function periodElement(entry, kind) {
+  const income = kind === 'income';
+  const label = entry.label || (income ? 'Income' : 'Spread expense');
+  const last = addDays(entry.startsOn, entry.coversDays - 1);
+  const metaText = `${formatAmount(entry.amountCents, currency())} from ${shortDay(entry.startsOn)} to ${shortDay(last)}`;
+  const mine = income ? incomeShare(entry, selected) : expenseShare(entry, selected);
   const row = document.createElement('button');
   row.type = 'button';
-  row.className = className;
+  row.className = income ? 'txn row in' : 'txn row spread';
   row.dataset.entryKey = entryDomKey(kind, entry);
   row.setAttribute('aria-label', `Edit ${label}, ${formatAmount(mine, currency())} on this day`);
 
@@ -1021,17 +1032,14 @@ function transactionElement(row) {
   el.tabIndex = 0;
   el.setAttribute('role', 'button');
   el.setAttribute('aria-expanded', String(open));
-  el.setAttribute(
-    'aria-label',
-    `${row.merchant || 'No merchant read'}, ${formatAmount(mine, row.currencyCode)}. `
-      + `${open ? 'Hide' : 'Show'} its actions`,
-  );
+  el.dataset.description = `${row.merchant || 'No merchant read'}, ${formatAmount(mine, row.currencyCode)}`;
+  el.setAttribute('aria-label', `${el.dataset.description}. ${open ? 'Hide' : 'Show'} its actions`);
 
   // The row itself is the way to Edit and Remove: on every row, all the time,
   // they stood between the day and what it came to.
   const reveal = () => {
-    openRow = open ? null : row.fingerprint;
-    renderDayRows();
+    if (openRow === row.fingerprint) setRowActions(null);
+    else setRowActions(el, row);
   };
   el.addEventListener('click', (event) => {
     if (event.target.closest('button')) return;
@@ -1075,8 +1083,7 @@ function transactionElement(row) {
   part.setAttribute('aria-expanded', String(editing === row.fingerprint));
   part.setAttribute('aria-label', `Edit what was charged and your part of it, ${row.merchant || 'this transaction'}`);
   part.addEventListener('click', () => {
-    editing = editing === row.fingerprint ? null : row.fingerprint;
-    renderDayRows();
+    setRowActions(el, row, editing !== row.fingerprint);
   });
 
   const remove = document.createElement('button');
@@ -1086,11 +1093,15 @@ function transactionElement(row) {
   remove.hidden = !open;
   remove.setAttribute('aria-label', `Remove ${row.merchant}`);
   remove.addEventListener('click', () => {
-    const before = snapshot(ledger);
+    const before = ledger;
     ledger = removeTransaction(ledger, row.fingerprint);
-    persist('Removed.');
-    offerUndo(before, `Removed ${row.merchant || 'a row'} · ${formatAmount(mine, row.currencyCode)}`);
+    if (!commit()) {
+      ledger = before;
+      offerUndo(null, 'Could not save. The expense was not removed.');
+      return;
+    }
     renderAll();
+    offerUndo(before, `Removed ${row.merchant || 'a row'} · ${formatAmount(mine, row.currencyCode)}`);
   });
 
   el.append(main, amount, part, remove);
@@ -1197,28 +1208,28 @@ function amountsEditor(row) {
     // would be offering to undo nothing.
     const changed = total !== Math.round(row.amountCents) || mine !== shareOf(row);
 
-    const before = snapshot(ledger);
+    if (!changed) {
+      setRowActions(null);
+      return;
+    }
+    const before = ledger;
     ledger = setAmounts(ledger, row.fingerprint, total, mine);
     if (!commit()) {
-      note.textContent = 'This browser would not save the amounts. Nothing is being kept on this device.';
+      ledger = before;
+      note.textContent = 'Could not save the amounts. Try again.';
       return;
     }
     editing = null;
     openRow = null;
-    if (changed) offerUndo(before, 'Amounts changed');
-    // Everything, not just the rows: the day's number and the week change too.
     renderAll();
+    offerUndo(before, 'Amounts changed');
   });
 
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.className = 'link-button';
   cancel.textContent = 'Cancel';
-  cancel.addEventListener('click', () => {
-    editing = null;
-    openRow = null;
-    renderDayRows();
-  });
+  cancel.addEventListener('click', () => setRowActions(null));
 
   const actions = document.createElement('div');
   actions.className = 'share-row';
@@ -1237,8 +1248,11 @@ els.weekCalendar.addEventListener('scroll', () => {
   const width = els.weekCalendar.clientWidth;
   if (width) {
     const page = Math.round(els.weekCalendar.scrollLeft / width);
-    const sunday = addDays(stripStart, (page - WEEK_MIDDLE) * 7);
-    els.weekLabel.textContent = `${dayMonth(sunday)} – ${dayMonth(addDays(sunday, 6))}`;
+    if (page !== weekPage) {
+      weekPage = page;
+      const sunday = addDays(stripStart, (page - WEEK_MIDDLE) * 7);
+      els.weekLabel.textContent = `${dayMonth(sunday)} – ${dayMonth(addDays(sunday, 6))}`;
+    }
   }
 
   clearTimeout(weekScrollTimer);
@@ -1251,7 +1265,48 @@ els.monthOpen.addEventListener('click', () => {
   renderCalendar();
 });
 
-els.monthClose.addEventListener('click', () => { els.monthSheet.close(); });
+// Keep native modal focus and Escape handling. Only explicit dismissals wait
+// for the short exit; an action that opens another view takes effect at once.
+for (const [sheet, button] of [
+  [els.monthSheet, els.monthClose], [els.searchSheet, els.searchClose],
+  [els.filterSheet, els.filterClose], [els.addSheet, els.addClose],
+  [els.importSheet, els.importClose],
+]) {
+  const dismiss = (event) => {
+    event.preventDefault();
+    if (!sheet.open || sheet.classList.contains('dismissing')) return;
+    if (document.hidden || reduceMotion.matches || !sheet.getAnimations) {
+      sheet.close();
+      return;
+    }
+    sheet.classList.add('dismissing');
+    const animation = sheet.getAnimations().find((item) => item.animationName === 'dismiss-sheet');
+    const finish = () => {
+      if (!sheet.classList.contains('dismissing')) return;
+      sheet.classList.remove('dismissing');
+      if (sheet.open) sheet.close();
+    };
+    if (!animation) return finish();
+    // A backgrounded WebKit view can suspend its animation timeline.
+    const fallback = setTimeout(finish, 280);
+    const complete = () => {
+      clearTimeout(fallback);
+      finish();
+    };
+    animation.finished.then(complete, complete);
+  };
+  button.addEventListener('click', dismiss);
+  sheet.addEventListener('cancel', dismiss);
+}
+
+els.addSheet.addEventListener('close', () => {
+  if (els.addSheet.open || !editingEntry) return;
+  if (editingEntry.kind === 'income') {
+    els.incomeForm.reset();
+    els.incomeStart.value = todayKey();
+  } else resetExpenseForm(selected);
+  editingEntry = null;
+});
 
 els.searchOpen.addEventListener('click', () => {
   els.searchInput.value = '';
@@ -1260,15 +1315,19 @@ els.searchOpen.addEventListener('click', () => {
   renderSearch();
   els.searchInput.focus();
 });
-els.searchClose.addEventListener('click', () => { els.searchSheet.close(); });
 els.searchSheet.addEventListener('close', () => {
+  if (els.searchSheet.open) return;
+  resultPage = null;
+  els.searchResults.replaceChildren();
   els.filterOpen.setAttribute('aria-expanded', 'false');
   if (els.filterSheet.open) els.filterSheet.close();
 });
 // iOS can replace search text through autocorrect or the keyboard's own search
 // action without the same input event; every route redraws the same results.
 for (const eventName of ['input', 'change', 'search', 'keyup', 'compositionend']) {
-  els.searchInput.addEventListener(eventName, renderSearch);
+  els.searchInput.addEventListener(eventName, () => {
+    if (els.searchSheet.open && els.searchInput.value !== renderedQuery) renderSearch();
+  });
 }
 
 els.filterOpen.addEventListener('click', () => {
@@ -1276,7 +1335,6 @@ els.filterOpen.addEventListener('click', () => {
   if (!els.filterSheet.open) els.filterSheet.showModal();
   els.filterOpen.setAttribute('aria-expanded', 'true');
 });
-els.filterClose.addEventListener('click', () => { els.filterSheet.close(); });
 els.filterSheet.addEventListener('close', () => {
   els.filterOpen.setAttribute('aria-expanded', 'false');
 });
@@ -1289,26 +1347,13 @@ for (const button of els.filterDirections) {
   });
 }
 
-els.filterFrom.addEventListener('input', () => {
-  searchFilters.from = els.filterFrom.value;
-  renderFilterChrome();
-  renderSearch();
-});
-els.filterTo.addEventListener('input', () => {
-  searchFilters.to = els.filterTo.value;
-  renderFilterChrome();
-  renderSearch();
-});
-els.filterMin.addEventListener('input', () => {
-  searchFilters.min = els.filterMin.value;
-  renderFilterChrome();
-  renderSearch();
-});
-els.filterMax.addEventListener('input', () => {
-  searchFilters.max = els.filterMax.value;
-  renderFilterChrome();
-  renderSearch();
-});
+for (const [key, field] of Object.entries({ from: els.filterFrom, to: els.filterTo, min: els.filterMin, max: els.filterMax })) {
+  field.addEventListener('input', () => {
+    searchFilters[key] = field.value;
+    renderFilterChrome();
+    renderSearch();
+  });
+}
 
 for (const button of els.filterPresets) {
   button.addEventListener('click', () => { applyDatePreset(button.dataset.preset); });
@@ -1333,11 +1378,7 @@ function renderAdd() {
   els.addSegmentsRow.hidden = Boolean(editingEntry);
   els.addRemove.hidden = !editingEntry;
 
-  for (const button of els.addSegments) {
-    const active = button.dataset.add === addSegment;
-    button.classList.toggle('is-active', active);
-    button.setAttribute('aria-selected', String(active));
-  }
+  setSelection(els.addSegments, 'add', addSegment, 'aria-selected');
   for (const form of els.addForms) form.hidden = form.dataset.panel !== addSegment;
   els.addSave.setAttribute('form', `${addSegment}-form`);
   renderSpreadMode();
@@ -1353,6 +1394,10 @@ function renderSpreadMode() {
 
   els.expensePlain.hidden = spreading;
   els.expenseSpread.hidden = !spreading;
+  els.spreadToggle.disabled = editingEntry?.kind === 'spread';
+  els.expenseDay.disabled = spreading;
+  els.spreadDays.disabled = !spreading;
+  els.spreadStart.disabled = !spreading;
   els.expenseDay.required = !spreading;
   els.spreadDays.required = spreading;
   els.spreadStart.required = spreading;
@@ -1372,13 +1417,15 @@ function renderSpreadMode() {
 function openAdd(segment) {
   editingEntry = null;
   addSegment = segment;
-  els.spreadToggle.checked = false;
+  if (!els.addSheet.open) els.spreadToggle.checked = false;
   renderAdd();
   setExpenseStatus('', '');
   setIncomeStatus('');
-  if (segment === 'expense') {
+  if (!els.addSheet.open) {
     els.expenseDay.value = selected;
     els.spreadStart.value = selected;
+    els.incomeStart.value = selected;
+    renderPuck();
   }
   if (!els.addSheet.open) els.addSheet.showModal();
   focusSegment();
@@ -1433,7 +1480,7 @@ els.addRemove.addEventListener('click', () => {
     : ledger.spreads.find((spread) => spread.id === id);
   if (!found) return;
 
-  const before = snapshot(ledger);
+  const before = ledger;
   ledger = kind === 'income' ? removeIncome(ledger, id) : removeSpread(ledger, id);
   if (!commit()) {
     // Keep it on screen, and say why it is still there.
@@ -1446,6 +1493,10 @@ els.addRemove.addEventListener('click', () => {
     return;
   }
 
+  if (kind === 'income') {
+    els.incomeForm.reset();
+    els.incomeStart.value = todayKey();
+  } else resetExpenseForm(selected);
   closeAdd();
   renderAll();
   offerUndo(
@@ -1461,7 +1512,6 @@ for (const button of els.addSegments) {
 
 els.addOpen.addEventListener('click', () => { openAdd('expense'); });
 els.incomeOpen.addEventListener('click', () => { openAdd('income'); });
-els.addClose.addEventListener('click', () => { closeAdd(); });
 
 // The months are scrolled through rather than stepped between: the heading
 // follows the month at the top as they pass, and that month becomes the one the
@@ -1469,7 +1519,10 @@ els.addClose.addEventListener('click', () => { closeAdd(); });
 // month it opened on and are not redrawn on the way, so nothing shifts under
 // the finger.
 els.calendar.addEventListener('scroll', () => {
-  view = monthFrom(monthAnchor, monthOffsetOnScreen());
+  if (!els.monthSheet.open) return;
+  const next = monthFrom(monthAnchor, monthOffsetOnScreen());
+  if (view.month === next.month && view.year === next.year) return;
+  view = next;
   els.monthLabel.textContent = monthName(view.year, view.month);
 }, { passive: true });
 
@@ -1479,11 +1532,7 @@ els.calendar.addEventListener('scroll', () => {
 
 els.incomeStart.value = todayKey();
 
-function setIncomeStatus(text, tone) {
-  els.incomeStatus.textContent = text;
-  if (tone) els.incomeStatus.dataset.tone = tone;
-  else delete els.incomeStatus.dataset.tone;
-}
+const setIncomeStatus = statusWriter(els.incomeStatus);
 
 els.incomeForm.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -1505,7 +1554,7 @@ els.incomeForm.addEventListener('submit', (event) => {
     return;
   }
 
-  const before = snapshot(ledger);
+  const before = ledger;
   const wasEditing = Boolean(editingEntry);
   const input = { amountCents, startsOn, coversDays, label: els.incomeName.value };
 
@@ -1522,7 +1571,7 @@ els.incomeForm.addEventListener('submit', (event) => {
   // An edit leaves the day where it is; a new cheque moves to the day it starts.
   if (!wasEditing) {
     selected = startsOn;
-    view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
+    view = monthOf(startsOn);
   }
   els.incomeForm.reset();
   els.incomeStart.value = todayKey();
@@ -1545,11 +1594,7 @@ function daysForPeriod() {
 }
 
 function renderPuck() {
-  for (const button of els.puck) {
-    const active = button.dataset.period === spreadPeriod;
-    button.classList.toggle('is-active', active);
-    button.setAttribute('aria-pressed', String(active));
-  }
+  setSelection(els.puck, 'period', spreadPeriod);
   const days = daysForPeriod();
   if (days > 0) els.spreadDays.value = String(days);
 }
@@ -1579,11 +1624,7 @@ els.spreadDays.addEventListener('input', () => {
 
 els.expenseDay.value = todayKey();
 
-function setExpenseStatus(text, tone) {
-  els.expenseStatus.textContent = text;
-  if (tone) els.expenseStatus.dataset.tone = tone;
-  else delete els.expenseStatus.dataset.tone;
-}
+const setExpenseStatus = statusWriter(els.expenseStatus);
 
 /** The panel back to its plain self, on `day`, with the spread switch off. */
 function resetExpenseForm(day) {
@@ -1619,7 +1660,7 @@ els.expenseForm.addEventListener('submit', (event) => {
     return;
   }
 
-  const before = snapshot(ledger);
+  const before = ledger;
   const result = addManualTransaction(ledger, {
     amountCents,
     date,
@@ -1635,7 +1676,7 @@ els.expenseForm.addEventListener('submit', (event) => {
   }
 
   selected = date;
-  view = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
+  view = monthOf(date);
   resetExpenseForm(date);
   closeAdd();
   renderAll();
@@ -1655,7 +1696,7 @@ function saveSpreadExpense(amountCents) {
     return;
   }
 
-  const before = snapshot(ledger);
+  const before = ledger;
   const wasEditing = Boolean(editingEntry);
   const input = { amountCents, startsOn, coversDays, label: els.expenseName.value };
 
@@ -1672,7 +1713,7 @@ function saveSpreadExpense(amountCents) {
   // An edit leaves the day where it is; a new expense moves to the day it starts.
   if (!wasEditing) {
     selected = startsOn;
-    view = { year: Number(startsOn.slice(0, 4)), month: Number(startsOn.slice(5, 7)) };
+    view = monthOf(startsOn);
   }
   resetExpenseForm(startsOn);
   closeAdd();
@@ -1687,11 +1728,7 @@ function saveSpreadExpense(amountCents) {
 
 /* ---- Review the read ---- */
 
-function setImportStatus(text, tone) {
-  els.importStatus.textContent = text;
-  if (tone) els.importStatus.dataset.tone = tone;
-  else delete els.importStatus.dataset.tone;
-}
+const setImportStatus = statusWriter(els.importStatus);
 
 /** The day a reviewed row takes: the reader's words, or the day picked by hand. */
 function importDateSource(row) {
@@ -1734,27 +1771,18 @@ function importMatchText(row, match) {
  * by hand, keeps the choice the person made.
  */
 function flagImportMatches(first = false) {
-  if (!pendingImport) return;
+  if (!pendingImport) return [];
 
-  const matches = recordedMatches(
-    pendingImport.rows.map(importCandidate),
-    ledger.transactions,
-  );
-
+  const matches = pendingImport.matchRows(pendingImport.rows.map(importCandidate));
+  const changed = [];
   pendingImport.rows.forEach((row, index) => {
-    const found = matches[index];
-    row.match = found
-      ? {
-          merchant: found.merchant || '',
-          amountCents: Math.round(found.amountCents),
-          currencyCode: found.currencyCode || '',
-          date: found.date || '',
-        }
-      : null;
-
+    if (row.match === matches[index]) return;
+    row.match = matches[index];
     if (first && row.match) row.autoSkipped = true;
     if (row.autoSkipped) row.included = !row.match;
+    changed.push(index);
   });
+  return changed;
 }
 
 function updateImportAddButton() {
@@ -1767,11 +1795,9 @@ function updateImportAddButton() {
 
 /** Show the Tidy names link only when a free key is saved and rows are waiting. */
 function updateImportTidyButton() {
-  const settings = loadAi();
-  const ready = Boolean(settings && (settings.key || settings.geminiKey)
-    && pendingImport && pendingImport.rows.length > 0);
+  const ready = Boolean(pendingImport?.hasAi && pendingImport.rows.length);
   els.importTidy.hidden = !ready;
-  els.importTidy.disabled = !ready;
+  els.importTidy.disabled = !ready || tidyingImport;
   els.importTidy.textContent = tidyingImport ? 'Tidying…' : 'Tidy names';
 }
 
@@ -1810,6 +1836,7 @@ async function tidyImportNames() {
   if (!pendingImport || tidyingImport) return;
   const settings = loadAi();
   if (!settings || (!settings.key && !settings.geminiKey)) {
+    pendingImport.hasAi = false;
     updateImportTidyButton();
     setImportStatus('Paste a free AI key in Data first.', 'error');
     return;
@@ -1817,7 +1844,7 @@ async function tidyImportNames() {
 
   const current = pendingImport;
   const { named, known } = applyYourNames(current.rows);
-  const settled = new Set([...named, ...known]);
+  const settled = new Set(known);
 
   const unknown = [];
   current.rows.forEach((row, index) => {
@@ -1842,14 +1869,14 @@ async function tidyImportNames() {
   // other. Your names settle first, so the marks are right even if AI cannot
   // answer.
   const settle = () => {
-    flagImportMatches();
+    const changed = flagImportMatches();
     for (const index of tidied) {
       const row = current.rows[index];
       if (!row.match) continue;
       row.autoSkipped = true;
       row.included = false;
     }
-    renderImportReview();
+    if (changed.length || tidied.length) renderImportReview();
   };
 
   try {
@@ -1858,6 +1885,8 @@ async function tidyImportNames() {
     let asked = false;
     if (unknown.length > 0) {
       asked = true;
+      const { aiTidy } = await import('./ai.js');
+      if (pendingImport !== current) return;
       const names = await aiTidy(settings, rows);
       if (pendingImport !== current) return;
 
@@ -2026,12 +2055,9 @@ function importRowElement(row, index) {
     }
 
     const opening = openImportRow !== index;
-    openImportRow = opening ? index : -1;
-    setImportStatus('', '');
-    renderImportReview();
-    const item = els.importRows.querySelector(`[data-index="${index}"]`);
+    const item = toggleImportEditor(index);
     if (!item) return;
-    if (opening) item.scrollIntoView({ block: 'nearest' });
+    if (opening) reveal(item);
     const summaryButton = item.querySelector('.import-summary');
     if (summaryButton) summaryButton.focus({ preventScroll: true });
   });
@@ -2136,9 +2162,14 @@ function importRowElement(row, index) {
   // A change to the name, the day or the amount can make the row look like
   // something recorded, or stop it looking like it, so the marks move with it.
   const refreshEditedRow = () => {
-    flagImportMatches();
+    // Matching is one-to-one: editing a row may move a duplicate mark to
+    // another row. Refresh only changed summaries, preserving focus.
+    const changed = flagImportMatches();
     updateSummary();
-    updateImportAddButton();
+    for (const at of changed) {
+      if (at !== index) els.importRows.children[at].replaceWith(importRowElement(pendingImport.rows[at], at));
+    }
+    if (changed.length) updateImportAddButton();
   };
 
   const nameInput = document.createElement('input');
@@ -2160,6 +2191,7 @@ function importRowElement(row, index) {
   dateInput.className = 'import-day';
   dateInput.value = row.date;
   const syncDate = () => {
+    if (row.date === dateInput.value) return;
     row.date = dateInput.value;
     updateOrigin();
     refreshEditedRow();
@@ -2188,10 +2220,7 @@ function importRowElement(row, index) {
   done.className = 'link-button';
   done.textContent = 'Done';
   done.addEventListener('click', () => {
-    openImportRow = -1;
-    setImportStatus('', '');
-    renderImportReview();
-    const summaryButton = els.importRows.querySelector(`[data-index="${index}"] .import-summary`);
+    const summaryButton = toggleImportEditor(index)?.querySelector('.import-summary');
     if (summaryButton) summaryButton.focus();
   });
   doneRow.append(done);
@@ -2199,6 +2228,19 @@ function importRowElement(row, index) {
   editor.append(nameField, dateField, amountField, doneRow);
   surface.append(editor);
   return el;
+}
+
+function toggleImportEditor(index) {
+  const previous = openImportRow;
+  openImportRow = previous === index ? -1 : index;
+  setImportStatus('');
+  const items = els.importRows.children;
+  if (previous >= 0 && previous !== index) {
+    items[previous].replaceWith(importRowElement(pendingImport.rows[previous], previous));
+  }
+  const item = importRowElement(pendingImport.rows[index], index);
+  items[index].replaceWith(item);
+  return item;
 }
 
 function renderImportReview() {
@@ -2236,10 +2278,9 @@ function openImportReview() {
   }
 }
 
-els.importClose.addEventListener('click', () => {
-  if (els.importSheet.open) els.importSheet.close();
-});
 els.importSheet.addEventListener('close', () => {
+  if (els.importSheet.open) return;
+  els.importRows.replaceChildren();
   const dismissed = Boolean(pendingImport);
   pendingImport = null;
   openImportRow = -1;
@@ -2284,10 +2325,7 @@ function saveImport() {
   }
 
   if (invalidIndex >= 0) {
-    if (openImportRow !== invalidIndex) {
-      openImportRow = invalidIndex;
-      renderImportReview();
-    }
+    if (openImportRow !== invalidIndex) toggleImportEditor(invalidIndex);
     setImportStatus(invalidMessage, 'error');
     const input = els.importRows.querySelector(`[data-index="${invalidIndex}"] .import-${invalidField}`);
     if (input) input.focus();
@@ -2295,7 +2333,7 @@ function saveImport() {
   }
   if (rows.length === 0) return;
 
-  const before = snapshot(ledger);
+  const before = ledger;
 
   // What you leave a name as when you add it is remembered on the phone, so
   // the next import knows it before the AI is asked. Changing a name back to
@@ -2326,17 +2364,13 @@ function saveImport() {
   }
 
   if (result.added.length > 0) {
-    const newest = result.added.map((row) => row.date).filter(Boolean).sort().pop();
-    if (newest) {
-      selected = newest;
-      view = { year: Number(newest.slice(0, 4)), month: Number(newest.slice(5, 7)) };
-    }
+    selected = result.added.reduce((latest, row) => row.date > latest ? row.date : latest, '');
+    view = monthOf(selected);
   }
 
   const added = result.added.length;
   const skipped = result.skipped;
   renderAll();
-  renderRaw(current.lines, current.readRows, current.inverted);
 
   pendingImport = null;
   openImportRow = -1;
@@ -2364,12 +2398,20 @@ els.file.addEventListener('change', () => {
   if (file) readScreenshot(file);
 });
 
-async function readScreenshot(file) {
-  if (typeof Tesseract === 'undefined') {
-    setStatus('The text engine could not load. Check the connection and reload the page.', 'error');
-    return;
-  }
+function loadReader() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    const fail = () => reject(new Error('Could not load the text engine. Check the connection and try again.'));
+    script.onload = () => window.Tesseract ? resolve(window.Tesseract) : fail();
+    script.onerror = fail;
+    document.head.append(script);
+  });
+}
 
+async function readScreenshot(file) {
+  if (els.pick.classList.contains('is-busy')) return;
   els.pick.classList.add('is-busy');
   els.raw.hidden = true;
   els.raw.open = false;
@@ -2378,8 +2420,8 @@ async function readScreenshot(file) {
 
   const startedAt = performance.now();
   try {
-    const prepared = await prepareImage(file);
-    const { data } = await Tesseract.recognize(prepared.image, 'eng', { logger: onEngineStep });
+    const [reader, prepared] = await Promise.all([loadReader(), prepareImage(file)]);
+    const { data } = await reader.recognize(prepared.image, 'eng', { logger: onEngineStep });
     const seconds = (performance.now() - startedAt) / 1000;
     const lines = ocrLines(data);
     const referenceDate = new Date();
@@ -2394,9 +2436,8 @@ async function readScreenshot(file) {
     }
 
     pendingImport = {
-      lines,
-      readRows: rows,
-      inverted: prepared.inverted,
+      hasAi: Boolean(loadAi()),
+      matchRows: createRecordedMatcher(ledger.transactions),
       rows: rows.map((row) => ({
         name: row.merchant,
         readName: row.merchant,
@@ -2421,7 +2462,7 @@ async function readScreenshot(file) {
     openImportReview();
   } catch (error) {
     pendingImport = null;
-    const message = error && error.message ? error.message : String(error);
+    const message = messageOf(error);
     setStatus(`The reader stopped: ${message}`, 'error');
   } finally {
     els.pick.classList.remove('is-busy');
@@ -2436,26 +2477,12 @@ function onEngineStep(event) {
   if (typeof event.progress === 'number') setProgress(event.progress);
 }
 
-function setStatus(text, tone) {
-  els.status.textContent = text;
-  if (tone) els.status.dataset.tone = tone;
-  else delete els.status.dataset.tone;
-}
+const setStatus = statusWriter(els.status);
 
 function setProgress(fraction) {
   const clamped = Math.max(0, Math.min(1, fraction || 0));
   els.progress.hidden = false;
-  els.bar.style.width = `${Math.round(clamped * 100)}%`;
-}
-
-/** Save, and say so on screen when the device refuses to keep it. */
-function persist(message) {
-  if (commit()) {
-    if (message) setStatus(message, 'done');
-    return true;
-  }
-  setStatus('This browser would not save. Nothing is being kept on this device.', 'error');
-  return false;
+  els.bar.style.transform = `scaleX(${clamped})`;
 }
 
 /**
@@ -2479,21 +2506,21 @@ async function prepareImage(file) {
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
   if (typeof source.close === 'function') source.close();
 
-  const frame = context.getImageData(0, 0, canvas.width, canvas.height);
-  const pixels = frame.data;
+  // Determine the theme on a thumbnail, not a full-resolution CPU readback.
+  const sample = document.createElement('canvas');
+  sample.width = sample.height = 48;
+  const probe = sample.getContext('2d');
+  probe.drawImage(canvas, 0, 0, 48, 48);
+  const pixels = probe.getImageData(0, 0, 48, 48).data;
   let sum = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     sum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
   }
   const inverted = sum / (pixels.length / 4) < 128;
-
   if (inverted) {
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i] = 255 - pixels[i];
-      pixels[i + 1] = 255 - pixels[i + 1];
-      pixels[i + 2] = 255 - pixels[i + 2];
-    }
-    context.putImageData(frame, 0, 0);
+    context.globalCompositeOperation = 'difference';
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
   }
 
   return { image: canvas, inverted };
@@ -2533,12 +2560,15 @@ function ocrLines(data) {
 function renderRaw(lines, readRows, inverted) {
   lastLines = lines;
 
-  const list = document.createDocumentFragment();
-  const dates = readRows.map((row) => row.dateSource).filter(Boolean);
-  lines.forEach((line, index) => list.append(lineElement(line, index, dates)));
-
-  els.lines.textContent = '';
-  els.lines.append(list);
+  // Render the full transcription only when its disclosure is opened.
+  els.lines.replaceChildren();
+  const dates = [...new Set(readRows.map((row) => row.dateSource).filter(Boolean))];
+  els.raw.ontoggle = () => {
+    if (!els.raw.open || els.lines.childElementCount) return;
+    const list = document.createDocumentFragment();
+    lines.forEach((line, index) => list.append(lineElement(line, index, dates)));
+    els.lines.append(list);
+  };
 
   const parts = [`${lines.length} line${lines.length === 1 ? '' : 's'}`];
   if (inverted) parts.push('light-on-dark image inverted for the reader');
@@ -2604,16 +2634,12 @@ let undoTimer = 0;
 // Long enough to notice and reach, short enough that it never becomes furniture.
 const UNDO_VISIBLE_MS = 8000;
 
-function snapshot(current) {
-  return JSON.parse(JSON.stringify(current));
-}
-
 function offerUndo(before, message) {
   undo = { ledger: before, message };
   renderUndo();
   // It sits in the day's card, so removing an income further down still brings
   // it into view rather than leaving it unseen above.
-  els.undo.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  reveal(els.undo);
 
   window.clearTimeout(undoTimer);
   undoTimer = window.setTimeout(dismissUndo, UNDO_VISIBLE_MS);
@@ -2635,18 +2661,14 @@ function renderUndo() {
 els.undoButton.addEventListener('click', () => {
   if (!undo || !undo.ledger) return;
 
-  const restored = undo.ledger;
-  ledger = restored;
-  editing = null;
-  openRow = null;
-  const saved = commit();
-  if (saved) {
-    dismissUndo();
-  } else {
-    window.clearTimeout(undoTimer);
-    undo = { ledger: null, message: 'This browser would not save the undo. Nothing is being kept on this device.' };
-    renderUndo();
+  const before = ledger;
+  ledger = undo.ledger;
+  if (!commit()) {
+    ledger = before;
+    offerUndo(null, 'Could not save the undo. Nothing changed.');
+    return;
   }
+  editing = openRow = null;
   renderAll();
 });
 
@@ -2665,7 +2687,7 @@ function showImportUndo(added) {
     count: added.length,
   };
   renderImportUndo();
-  els.importUndo.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  reveal(els.importUndo);
 }
 
 function dismissImportUndo() {
@@ -2685,7 +2707,7 @@ els.importUndoButton.addEventListener('click', () => {
   if (!lastImport) return;
 
   const keys = new Set(lastImport.fingerprints);
-  const before = snapshot(ledger);
+  const before = ledger;
   const remaining = ledger.transactions.filter((transaction) => !keys.has(transaction.fingerprint));
   const removed = ledger.transactions.length - remaining.length;
 
@@ -2731,9 +2753,12 @@ let vaultAgain = false;
  * false when the browser refused to keep it, so the caller can say so.
  */
 function commit() {
-  const saved = saveLedger(ledger);
-  if (saved) scheduleVaultPush();
-  return saved;
+  if (!saveLedger(ledger)) return false;
+  // A previous full-document undo must never roll back a newer purchase.
+  if (undo) dismissUndo();
+  monthIndex = null;
+  scheduleVaultPush();
+  return true;
 }
 
 /** Save a couple of seconds after the last change, so a burst is one write. */
@@ -2761,8 +2786,8 @@ async function pushVault() {
 
   vaultBusy = true;
   try {
-    const backup = JSON.parse(backupToText(ledger, new Date()));
-    const result = await vaultWrite(vault, backup);
+    const [{ vaultWrite }, { buildBackup }] = await Promise.all([import('./vault.js'), import('./backup.js')]);
+    const result = await vaultWrite(vault, buildBackup(ledger));
     vault = { ...vault, lastSavedAt: result.savedAt, lastError: '' };
   } catch (error) {
     vault = { ...vault, lastError: messageOf(error) };
@@ -2782,8 +2807,7 @@ async function pushVault() {
 
 /** The currency the ledger is kept in: the first one seen, else the locale's dollar. */
 function currency() {
-  const found = ledger.transactions.find((transaction) => transaction.currencyCode);
-  return found ? found.currencyCode : DOLLAR_CURRENCY;
+  return ledgerIndex().currencyCode || DOLLAR_CURRENCY;
 }
 
 function formatAmount(cents, currencyCode) {
@@ -2803,23 +2827,22 @@ function signedAmount(cents) {
 
 /** "+80" / "−50" for a calendar cell, where there is no room for cents. */
 function compactAmount(cents) {
+  if (!cents) return '0';
   const size = Math.max(1, Math.round(Math.abs(cents) / 100));
   return `${cents < 0 ? '−' : '+'}${size}`;
 }
 
 function shortDay(key) {
-  const date = dateOf(key);
-  return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return dates.short.format(dateOf(key));
 }
 
 /** "Sep 21" — the month and day, for the week's heading. */
 function dayMonth(key) {
-  return dateOf(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return dates.monthDay.format(dateOf(key));
 }
 
 function longDay(key) {
-  const date = dateOf(key);
-  return date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  return dates.long.format(dateOf(key));
 }
 
 function dateOf(key) {
@@ -2850,30 +2873,6 @@ function amountFromInput(text) {
   const cleaned = String(text || '').replace(/[^\d.]/g, '');
   const value = Number(cleaned);
   return Number.isFinite(value) ? Math.round(value * 100) : NaN;
-}
-
-function messageOf(error) {
-  return error && error.message ? error.message : String(error);
-}
-
-/* ---------------------------------------------------------------------- *
- * Offline
- * ---------------------------------------------------------------------- */
-
-// The worker is what lets the app open with no signal, on the copy it last saw
-// online. A browser without one still runs the page, only not offline.
-if ('serviceWorker' in navigator) {
-  const hadController = Boolean(navigator.serviceWorker.controller);
-
-  // A new snapshot means this page is the old build: reload once into the new
-  // one, so markup and script never come from two deploys.
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) window.location.reload();
-  });
-
-  // updateViaCache 'none' asks for the worker script itself fresh, rather than
-  // from the browser's own copy of it, so a deploy is noticed on the next launch.
-  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 
 /* ---------------------------------------------------------------------- *
@@ -2922,6 +2921,4 @@ if (vault) {
   scheduleVaultPush();
 }
 
-if (!saveLedger(ledger)) {
-  els.storageNote.textContent = 'This browser will not keep data for this site, so nothing will be remembered. Try a normal (not private) window.';
-}
+registerOffline();

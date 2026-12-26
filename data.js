@@ -8,8 +8,9 @@
  */
 
 import { dayKey, isLedgerEmpty } from './ledger.js';
-import { loadLedger, saveLedger, loadVault, saveVault, forgetVault, loadField, saveField, forgetField, loadAi, saveAi } from './storage.js';
-import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBackup, restoredMessage } from './backup.js';
+import { saveLedger, loadVault, saveVault, forgetVault, loadField, saveField, forgetField, loadAi, saveAi } from './storage.js';
+import { transactionsToTsv, dailyTotalsToTsv, backupToText, buildBackup, readBackup, mergeBackup, restoredMessage } from './backup.js';
+import { statusWriter, messageOf, registerOffline, openLedger } from './page.js';
 import { vaultSettings, vaultRead, vaultWrite } from './vault.js';
 import { sampleField } from './field.js';
 import { aiSettings, aiCheck, DEFAULT_AI_MODEL, DEFAULT_GEMINI_MODEL } from './ai.js';
@@ -47,7 +48,7 @@ const els = {
   namesStatus: document.getElementById('names-status'),
 };
 
-let ledger = loadLedger();
+let ledger = openLedger(els.storageNote);
 let vault = loadVault();
 let fieldColours = loadField();
 let ai = loadAi();
@@ -61,11 +62,7 @@ function todayKey() {
  * Backup
  * ---------------------------------------------------------------------- */
 
-function setBackupStatus(text, tone) {
-  els.backupStatus.textContent = text;
-  if (tone) els.backupStatus.dataset.tone = tone;
-  else delete els.backupStatus.dataset.tone;
-}
+const setBackupStatus = statusWriter(els.backupStatus);
 
 const canCopy = Boolean(navigator.clipboard && navigator.clipboard.writeText);
 if (!canCopy) {
@@ -117,23 +114,24 @@ els.saveBackup.addEventListener('click', () => {
   setBackupStatus('Saved. Keep it somewhere other than this phone.', 'done');
 });
 
+function restore(text, report) {
+  const result = mergeBackup(ledger, readBackup(text));
+  if (!saveLedger(result.ledger)) {
+    report('Could not save the restore. The ledger is unchanged.', 'error');
+    return;
+  }
+  ledger = result.ledger;
+  renderNames();
+  report(restoredMessage(result), 'done');
+}
+
 els.restoreFile.addEventListener('change', async () => {
   const file = els.restoreFile.files && els.restoreFile.files[0];
   els.restoreFile.value = '';
   if (!file) return;
 
   try {
-    const incoming = readBackup(await file.text());
-    const result = mergeBackup(ledger, incoming);
-    ledger = result.ledger;
-
-    if (!saveLedger(ledger)) {
-      setBackupStatus('This browser would not save the restore. Nothing is being kept on this device.', 'error');
-      return;
-    }
-
-    renderNames();
-    setBackupStatus(restoredMessage(result), 'done');
+    restore(await file.text(), setBackupStatus);
   } catch (error) {
     setBackupStatus(messageOf(error), 'error');
   }
@@ -143,11 +141,7 @@ els.restoreFile.addEventListener('change', async () => {
  * Vault
  * ---------------------------------------------------------------------- */
 
-function setVaultStatus(text, tone) {
-  els.vaultStatus.textContent = text;
-  if (tone) els.vaultStatus.dataset.tone = tone;
-  else delete els.vaultStatus.dataset.tone;
-}
+const setVaultStatus = statusWriter(els.vaultStatus);
 
 function renderVault() {
   const connected = Boolean(vault);
@@ -169,8 +163,7 @@ async function copyUp() {
 
   setVaultStatus('Saving to the vault…', '');
   try {
-    const backup = JSON.parse(backupToText(ledger, new Date()));
-    const result = await vaultWrite(vault, backup);
+    const result = await vaultWrite(vault, buildBackup(ledger));
     vault = { ...vault, lastSavedAt: result.savedAt, lastError: '' };
     saveVault(vault);
     setVaultStatus(`Saved to the vault · ${whenSaved(result.savedAt)}`, 'done');
@@ -215,15 +208,13 @@ els.vaultForm.addEventListener('submit', async (event) => {
   setVaultStatus('Checking the vault…', '');
   try {
     const found = await vaultRead(settings);
-    if (!saveVault(settings)) {
+    const samePlace = vault && vault.owner === settings.owner && vault.repo === settings.repo;
+    const next = { ...settings, lastSavedAt: samePlace ? vault.lastSavedAt : '', lastError: '' };
+    if (!saveVault(next)) {
       setVaultStatus('This browser would not keep the token. Nothing is being kept on this device.', 'error');
       return;
     }
-
-    // A new token for the same repository keeps what we know about the last
-    // save, so an empty phone still cannot overwrite a vault that holds one.
-    const samePlace = Boolean(vault) && vault.owner === settings.owner && vault.repo === settings.repo;
-    vault = { ...settings, lastSavedAt: samePlace ? vault.lastSavedAt : '', lastError: '' };
+    vault = next;
     vaultFormOpen = false;
     els.vaultToken.value = '';
     renderVault();
@@ -253,14 +244,7 @@ els.vaultRestore.addEventListener('click', async () => {
       return;
     }
 
-    const result = mergeBackup(ledger, readBackup(found.text));
-    ledger = result.ledger;
-    if (!saveLedger(ledger)) {
-      setVaultStatus('This browser would not save the restore. Nothing is being kept on this device.', 'error');
-      return;
-    }
-    renderNames();
-    setVaultStatus(restoredMessage(result), 'done');
+    restore(found.text, setVaultStatus);
   } catch (error) {
     setVaultStatus(messageOf(error), 'error');
   }
@@ -278,11 +262,7 @@ els.vaultForget.addEventListener('click', () => {
  * AI
  * ---------------------------------------------------------------------- */
 
-function setAiStatus(text, tone) {
-  els.aiStatus.textContent = text;
-  if (tone) els.aiStatus.dataset.tone = tone;
-  else delete els.aiStatus.dataset.tone;
-}
+const setAiStatus = statusWriter(els.aiStatus);
 
 // A saved key comes back into its field; with none saved the free model's id
 // is filled in so only the key has to be pasted.
@@ -332,11 +312,7 @@ els.aiForm.addEventListener('submit', async (event) => {
  * Your names
  * ---------------------------------------------------------------------- */
 
-function setNamesStatus(text, tone) {
-  els.namesStatus.textContent = text;
-  if (tone) els.namesStatus.dataset.tone = tone;
-  else delete els.namesStatus.dataset.tone;
-}
+const setNamesStatus = statusWriter(els.namesStatus);
 
 /** Forget one preferred name: the next import asks the AI for it again. */
 function forgetLearnedName(entry) {
@@ -356,42 +332,31 @@ function forgetLearnedName(entry) {
 }
 
 function renderNames() {
-  els.nameList.replaceChildren();
   const names = (Array.isArray(ledger.names) ? ledger.names.slice() : [])
     .sort((a, b) => a.name.localeCompare(b.name));
   els.nameList.hidden = names.length === 0;
-
-  if (names.length === 0) {
-    setNamesStatus('No names learned yet. Change a What in Review the read and tap Add.', '');
-    return;
-  }
-  setNamesStatus('', '');
-
-  for (const entry of names) {
+  els.nameList.replaceChildren(...names.map((entry) => {
     const item = document.createElement('li');
     const pair = document.createElement('div');
     pair.className = 'name-pair';
-
     const what = document.createElement('div');
     what.className = 'name-what';
     what.textContent = entry.name;
-
     const key = document.createElement('div');
     key.className = 'name-key';
     key.textContent = `For ${entry.from || entry.key}`;
-
     pair.append(what, key);
-
     const forget = document.createElement('button');
     forget.type = 'button';
     forget.className = 'link-button';
     forget.textContent = 'Forget';
     forget.setAttribute('aria-label', `Forget ${entry.name} for ${entry.from || entry.key}`);
     forget.addEventListener('click', () => { forgetLearnedName(entry); });
-
     item.append(pair, forget);
-    els.nameList.append(item);
-  }
+    return item;
+  }));
+
+  setNamesStatus(names.length ? '' : 'No names learned yet. Change a What in Review the read and tap Add.');
 }
 
 /* ---------------------------------------------------------------------- *
@@ -405,11 +370,7 @@ function renderNames() {
  * dropped as soon as it has been read.
  */
 
-function setFieldStatus(text, tone) {
-  els.fieldStatus.textContent = text;
-  if (tone) els.fieldStatus.dataset.tone = tone;
-  else delete els.fieldStatus.dataset.tone;
-}
+const setFieldStatus = statusWriter(els.fieldStatus);
 
 function renderField() {
   els.fieldClear.hidden = !fieldColours;
@@ -521,10 +482,6 @@ function whenSaved(iso) {
   return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function messageOf(error) {
-  return error && error.message ? error.message : String(error);
-}
-
 /* ---------------------------------------------------------------------- *
  * Start
  * ---------------------------------------------------------------------- */
@@ -540,23 +497,4 @@ if (vault) {
   else if (vault.lastSavedAt) setVaultStatus(`Last saved to the vault · ${whenSaved(vault.lastSavedAt)}`, '');
 }
 
-if (!saveLedger(ledger)) {
-  els.storageNote.textContent = 'This browser will not keep data for this site, so nothing is remembered. Try a normal (not private) window.';
-}
-
-/* ---------------------------------------------------------------------- *
- * Offline
- * ---------------------------------------------------------------------- */
-
-// The Data page lives in the same worker's snapshot as the app, so it registers
-// the worker itself too: a new build reaches this page without the app opening
-// first. A browser without a worker still runs the page, only not offline.
-if ('serviceWorker' in navigator) {
-  const hadController = Boolean(navigator.serviceWorker.controller);
-
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) window.location.reload();
-  });
-
-  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
-}
+registerOffline();

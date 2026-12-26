@@ -14,9 +14,9 @@
  * page once through its controllerchange listener.
  */
 
-const CACHE = 'sumday-shell-v52';
+const CACHE = 'sumday-shell-v57';
 
-/** The reader's engine, precached so the script tag is there offline too. */
+/** Cache the optional reader after first use, never on the launch path. */
 const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 
 /**
@@ -27,10 +27,12 @@ const ENGINE = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.m
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=42',
-  './app.js?v=41',
+  './styles.css?v=57',
+  './app.js?v=57',
+  './page.js',
+  './ledger-index.js',
   './data.html',
-  './data.js?v=11',
+  './data.js?v=57',
   './field.js',
   './parser.js',
   './ledger.js',
@@ -47,21 +49,16 @@ const SHELL = [
   './icons/icon-512.png',
   './tests.html',
   './tests/fixtures.js',
-  ENGINE,
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    // One at a time, so a single missing file does not fail the whole install.
-    await Promise.all(SHELL.map(async (url) => {
-      try {
-        const response = await fetch(url, { cache: 'reload' });
-        if (response.ok || response.type === 'opaque') await cache.put(url, response);
-      } catch (error) {
-        // The next online launch fills it in.
-      }
-    }));
+    // Never activate a mixed or partial snapshot over a working build.
+    await cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' })));
+    // An engine already used on this device should survive an offline upgrade.
+    const reader = await caches.match(ENGINE);
+    if (reader) await remember(cache, ENGINE, reader);
     await self.skipWaiting();
   })());
 });
@@ -69,7 +66,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
-    await Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name)));
+    await Promise.all(names.filter((name) => name.startsWith('sumday-shell-') && name !== CACHE).map((name) => caches.delete(name)));
     await self.clients.claim();
   })());
 });

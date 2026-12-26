@@ -9,7 +9,8 @@
  * under Node and are simple to port.
  */
 
-import { addDays, dayDifference, dayTotals, fingerprintOf, isLedgerEmpty, mergeTransactions, shareOf } from './ledger.js';
+import { addDays, dayDifference, fingerprintOf, isLedgerEmpty, mergeTransactions, shareOf } from './ledger.js';
+import { buildLedgerIndex, indexedDayTotals } from './ledger-index.js';
 import { accountIdOf } from './account.js';
 import { cleanNames, mergeNames } from './names.js';
 
@@ -56,8 +57,9 @@ export function dailyTotalsToTsv(entries = {}) {
   const span = dayDifference(range.from, range.to);
   let key = range.from;
 
+  const index = buildLedgerIndex(entries);
   for (let offset = 0; offset <= span; offset += 1) {
-    const totals = dayTotals(key, entries);
+    const totals = indexedDayTotals(index, key);
     rows.push([
       key,
       money(totals.incomeCents),
@@ -191,18 +193,21 @@ function mergePeriods(current, incoming, prefix) {
 
 /** The first and last day anything happens on, or null when the ledger is empty. */
 function activityRange(entries) {
-  const days = [];
+  let from = '';
+  let to = '';
+  function include(first, last = first) {
+    if (!from || first < from) from = first;
+    if (last > to) to = last;
+  }
   for (const transaction of entries.transactions || []) {
-    if (DAY_RE.test(String(transaction.date))) days.push(String(transaction.date));
+    if (DAY_RE.test(transaction.date)) include(transaction.date);
   }
-  for (const entry of [...(entries.incomes || []), ...(entries.spreads || [])]) {
-    if (!DAY_RE.test(String(entry.startsOn))) continue;
-    days.push(String(entry.startsOn));
-    days.push(addDays(String(entry.startsOn), Math.max(1, Math.round(entry.coversDays || 1)) - 1));
+  for (const list of [entries.incomes, entries.spreads]) {
+    for (const entry of list || []) {
+      if (DAY_RE.test(entry.startsOn)) include(entry.startsOn, addDays(entry.startsOn, Math.max(1, Math.round(entry.coversDays || 1)) - 1));
+    }
   }
-  if (days.length === 0) return null;
-  days.sort();
-  return { from: days[0], to: days[days.length - 1] };
+  return from ? { from, to } : null;
 }
 
 function sortedByDate(transactions) {

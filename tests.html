@@ -138,7 +138,8 @@
   import { vaultSettings, encodeBase64, decodeBase64 } from './vault.js';
   import { aiSettings, DEFAULT_AI_MODEL, DEFAULT_GEMINI_MODEL } from './ai.js';
   import { nameKey, rememberName, nameFromBook, forgetName } from './names.js';
-  import { transactionsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
+  import { buildLedgerIndex, indexedDayTotals, indexedDayEntries, indexedWeekTotals, indexedMonthTotals } from './ledger-index.js';
+  import { transactionsToTsv, dailyTotalsToTsv, backupToText, readBackup, mergeBackup } from './backup.js';
   import { sampleField } from './field.js';
   import {
     REFERENCE_DATE,
@@ -161,6 +162,31 @@
     }
     checks.push({ name, ok: outcome === true, detail: outcome === true ? '' : String(outcome) });
   }
+
+  check('indexed calendars agree with the ledger across a leap day and a month boundary', () => {
+    const ledger = {
+      transactions: [{ date: '2024-02-29', merchant: 'Café', amountCents: 600, shareCents: 225 }],
+      incomes: [{ startsOn: '2024-02-28', coversDays: 4, amountCents: 1001 }],
+      spreads: [{ startsOn: '2024-02-29', coversDays: 3, amountCents: 2 }],
+    };
+    const index = buildLedgerIndex(ledger);
+    const days = [...indexedMonthTotals(index, 2024, 2), ...indexedWeekTotals(index, '2024-03-01')];
+    for (const day of days) {
+      const expected = dayTotals(day.key, ledger);
+      if (JSON.stringify(day) !== JSON.stringify(expected)) return `Wrong totals for ${day.key}`;
+    }
+    if (indexedDayEntries(index, '2024-03-02').spreads.length) return 'Zero-cent slice appeared';
+    const shared = index.search.find((match) => match.text === 'cafe');
+    if (!shared || shared.countedCents !== 225 || shared.chargedCents !== 600) return 'Wrong shared amount';
+    return dailyTotalsToTsv(ledger).includes('2024-02-29\t2.50\t2.26\t0.24');
+  });
+
+  check('long allocations stay compact and repeated reads do not double-count', () => {
+    const index = buildLedgerIndex({ incomes: [{ startsOn: '2026-01-01', coversDays: 100000, amountCents: 200001 }] });
+    const first = indexedDayTotals(index, '2026-01-01');
+    return first.incomeCents === 3 && indexedDayTotals(index, first.key).incomeCents === 3
+      && index.days.size === 1 && index.search === index.search;
+  });
 
   function sameRows(actual, expected) {
     if (actual.length !== expected.length) return `expected ${expected.length} rows, got ${actual.length}`;

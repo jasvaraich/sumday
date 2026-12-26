@@ -130,6 +130,17 @@ export function periodDays(startsOn, period) {
   throw new TypeError(`periodDays: "${period}" is not week, fortnight or month`);
 }
 
+/** Match saved coverage to the same periods as the expense form, in display order. */
+export function groupSpreadsByPeriod(spreads) {
+  const groups = { week: [], fortnight: [], month: [], custom: [] };
+  for (const entry of spreads) {
+    const days = Number(entry.coversDays);
+    const period = ['week', 'fortnight', 'month'].find((key) => days === periodDays(entry.startsOn, key));
+    groups[period || 'custom'].push(entry);
+  }
+  return Object.entries(groups).filter(([, entries]) => entries.length > 0);
+}
+
 /**
  * One day, whole.
  *
@@ -282,25 +293,49 @@ export function mergeTransactions(existing, rows) {
  * @returns {(object|null)[]} The transaction each row looks like, by index; null when it does not.
  */
 export function recordedMatches(rows = [], transactions = []) {
-  const pairs = [];
-  rows.forEach((row, r) => {
-    transactions.forEach((transaction, t) => {
-      const closeness = matchCloseness(row, transaction);
-      if (closeness !== null) pairs.push({ r, t, closeness });
-    });
-  });
-  pairs.sort((a, b) => a.closeness - b.closeness || a.r - b.r || a.t - b.t);
+  return createRecordedMatcher(transactions)(rows);
+}
 
-  const matches = new Array(rows.length).fill(null);
-  const matchedRows = new Set();
-  const matchedTransactions = new Set();
-  for (const pair of pairs) {
-    if (matchedRows.has(pair.r) || matchedTransactions.has(pair.t)) continue;
-    matchedRows.add(pair.r);
-    matchedTransactions.add(pair.t);
-    matches[pair.r] = transactions[pair.t];
-  }
-  return matches;
+/** Build once per review. Only nearby days can match, apart from a retained
+ *  fingerprint after an edit. Keep original transaction indices for tie breaks. */
+export function createRecordedMatcher(transactions = []) {
+  const byDate = new Map();
+  transactions.forEach((transaction, index) => {
+    if (!transaction) return;
+    const date = String(transaction.date || '');
+    const keys = [date];
+    const original = String(transaction.fingerprint || '').slice(0, 10);
+    if (original !== date && DAY_KEY_RE.test(original)) keys.push(original);
+    for (const key of keys) {
+      if (!byDate.has(key)) byDate.set(key, []);
+      byDate.get(key).push(index);
+    }
+  });
+
+  return (rows) => {
+    const pairs = [];
+    rows.forEach((row, r) => {
+      if (!row || !DAY_KEY_RE.test(row.date)) return;
+      for (let delta = -2; delta <= 2; delta += 1) {
+        const key = delta ? addDays(row.date, delta) : row.date;
+        const candidates = byDate.get(key);
+        if (!candidates) continue;
+        for (const t of candidates) {
+          const closeness = matchCloseness(row, transactions[t]);
+          if (closeness !== null) pairs.push({ r, t, closeness });
+        }
+      }
+    });
+    pairs.sort((a, b) => a.closeness - b.closeness || a.r - b.r || a.t - b.t);
+    const matches = new Array(rows.length).fill(null);
+    const used = new Set();
+    for (const { r, t } of pairs) {
+      if (matches[r] || used.has(t)) continue;
+      used.add(t);
+      matches[r] = transactions[t];
+    }
+    return matches;
+  };
 }
 
 /* ------------------------------------------------------------------------- *

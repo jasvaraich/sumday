@@ -12,6 +12,7 @@ import {
   addDays,
   addMonths,
   periodDays,
+  groupSpreadsByPeriod,
   dayDifference,
   weekdayOf,
   daysInMonth,
@@ -148,6 +149,20 @@ test('a period covers a week, a fortnight, or the real length of the month', () 
   assert.equal(periodDays('2026-02-01', 'month'), 28, 'February');
   assert.equal(periodDays('2026-01-31', 'month'), 28, 'the day clamps to the shorter month');
   assert.throws(() => periodDays('2026-09-01', 'year'), TypeError);
+});
+
+test('spread groups follow the form order, keep row order and skip empty groups', () => {
+  const weekly = { startsOn: '2026-01-31', coversDays: 7 };
+  const biweekly = { startsOn: '2026-02-01', coversDays: 14 };
+  const monthEnd = { startsOn: '2026-01-31', coversDays: 28 };
+  const leapMonth = { startsOn: '2024-02-01', coversDays: 29 };
+  const custom = { startsOn: '2026-01-01', coversDays: 28 };
+  const entries = Object.freeze([custom, monthEnd, biweekly, leapMonth, weekly]);
+  assert.deepEqual(groupSpreadsByPeriod(entries), [
+    ['week', [weekly]], ['fortnight', [biweekly]], ['month', [monthEnd, leapMonth]], ['custom', [custom]],
+  ]);
+  assert.deepEqual(groupSpreadsByPeriod([biweekly]), [['fortnight', [biweekly]]]);
+  assert.deepEqual(groupSpreadsByPeriod([]), []);
 });
 
 test("a month step keeps the day, or takes the month's last day", () => {
